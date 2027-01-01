@@ -1,0 +1,69 @@
+# Bug register
+
+54 findings, sorted by severity. The ID links to the report with the full description. Severity reflects actual risk to users, data and security.
+
+| Severity | Count |
+|---|---|
+| CRITICAL | 2 |
+| HIGH | 15 |
+| MEDIUM | 26 |
+| LOW | 10 |
+| INFORMATIONAL | 1 |
+| **Total** | **54** |
+
+| ID | Severity | Finding | First location | Confidence | Effort | Phase | SRS |
+|---|---|---|---|---|---|---|---|
+| [PERF-01](04_PERFORMANCE_AUDIT.md) | CRITICAL | Email is sent on the request thread with no SMTP timeout, so a request can block forever | [application.properties:74](../../../backend-v1/src/main/resources/application.properties#L74) | High | Low (timeouts), Medium (outbox-first) | 1 | FR-5.1, §7.4, §16 |
+| [SEC-01](07_SECURITY_AUDIT.md) | CRITICAL | Database, mail and payment credentials are committed to the repository | [application.properties:10](../../../backend-v1/src/main/resources/application.properties#L10) | High (committed), Unknown (still valid) | Low | 1 | §20.2 |
+| [PERF-02](04_PERFORMANCE_AUDIT.md) | HIGH | Database connections are held while waiting for external services, with a default-sized pool | [CommunicationService.java:157](../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java#L157) | High (mechanism), Medium (frequency) | Medium | 2 | §7.1, §7.4 |
+| [PERF-03](04_PERFORMANCE_AUDIT.md) | HIGH | All scheduled jobs share one thread, so one stuck job stops all of them | [CampaignJobs.java:25](../../../backend-v1/src/main/java/com/company/crm/campaign/scheduler/CampaignJobs.java#L25) | High | Low | 1 | FR-2.5, FR-6.4, §7.4 |
+| [PERF-04](04_PERFORMANCE_AUDIT.md) | HIGH | Screens load complete, unpaged data sets, and the Opportunities page repeats this every 10 seconds | [Opportunities.jsx:26](../../../frontend-v1/src/pages/opportunities/Opportunities.jsx#L26) | High | Medium | 2 | §7.1 |
+| [PERF-05](04_PERFORMANCE_AUDIT.md) | HIGH | Server lists are loaded completely and filtered in Java | [QuotationService.java:72](../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L72) | High | Medium | 2 | §7.1, FR-4.1, FR-6.2 |
+| [PERF-06](04_PERFORMANCE_AUDIT.md) | HIGH | Launching a campaign inserts one row per customer inside the web request | [CampaignDeliveryService.java:86](../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java#L86) | Medium | Medium | 2 | FR-7.1 |
+| [DEP-01](05_VERCEL_RENDER_ANALYSIS.md) | HIGH | If the backend runs on Render's free plan, two platform limits each match the reported timeout | [application.properties:75](../../../backend-v1/src/main/resources/application.properties#L75) | Medium | Low | 1 | §7.5, §21 |
+| [DEP-02](05_VERCEL_RENDER_ANALYSIS.md) | HIGH | No automated build, test or lint runs, and one workflow merges and pushes unchecked code | [auto-merge.yml:27](../../../.github/workflows/auto-merge.yml#L27) | High | Low | 2 | §21, §22.1 |
+| [SEC-02](07_SECURITY_AUDIT.md) | HIGH | Built-in fallback values for the token-signing secret and the super-admin password | [application.properties:61](../../../backend-v1/src/main/resources/application.properties#L61) | High | Low | 1 | §20.1 |
+| [SEC-03](07_SECURITY_AUDIT.md) | HIGH | Access tokens stay valid for 24 hours after logout or password reset | [application.properties:66](../../../backend-v1/src/main/resources/application.properties#L66) | High | Low | 2 | §20.1 |
+| [FUN-01](03_FUNCTIONAL_AUDIT.md) | HIGH | Discount approval can be bypassed by recording the customer's approval | [QuotationService.java:252](../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L252) | High | Low | 1 | BR-3, FR-4.3, FR-4.5 |
+| [FUN-02](03_FUNCTIONAL_AUDIT.md) | HIGH | Approved quotations can be edited or sent again | [QuotationService.java:114](../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L114) | High | Medium | 2 | FR-4.1, FR-4.5 |
+| [FUN-03](03_FUNCTIONAL_AUDIT.md) | HIGH | Deleting an opportunity also deletes its commission record, even if paid | [OpportunityService.java:244](../../../backend-v1/src/main/java/com/company/crm/sales/service/OpportunityService.java#L244) | High | Low | 1 | FR-8.5, BR-8 |
+| [FUN-04](03_FUNCTIONAL_AUDIT.md) | HIGH | There is no way to edit, deactivate or change the role of a user | [UserController.java:32](../../../backend-v1/src/main/java/com/company/crm/user/controller/UserController.java#L32) | High | Medium | 1 | §14, §20.1, §12.4 |
+| [FUN-05](03_FUNCTIONAL_AUDIT.md) | HIGH | Duplicate customers cannot be merged | [AiController.java:273](../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L273) | High | High | 3 | FR-AI-9.4 |
+| [DAT-01](06_DATABASE_AUDIT.md) | HIGH | Uploaded files are stored on the server's local disk | [application.properties:154](../../../backend-v1/src/main/resources/application.properties#L154) | High (design), Medium (current loss) | Medium | 1 | FR-1.5, §7.3, §19, §7.2 |
+| [PERF-07](04_PERFORMANCE_AUDIT.md) | MEDIUM | AI requests can exceed the 8-second target because calls are chained | [AiAssistantService.java:124](../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java#L124) | High (limit), Low (typical latency) | Medium | 3 | §7.1, FR-AI-4.1 |
+| [PERF-08](06_DATABASE_AUDIT.md) | MEDIUM | Text searches cannot use an index | [ScopeSpecifications.java:71](../../../backend-v1/src/main/java/com/company/crm/common/scope/ScopeSpecifications.java#L71) | High (no index), Medium (impact) | Low | 3 | §7.1, FR-2.7 |
+| [PERF-09](04_PERFORMANCE_AUDIT.md) | MEDIUM | Search boxes send a request per keystroke, and old responses can overwrite new ones | [Leads.jsx:105](../../../frontend-v1/src/pages/leads/Leads.jsx#L105) | High | Low | 2 | §7.1 |
+| [PERF-11](04_PERFORMANCE_AUDIT.md) | MEDIUM | There is no request timing or health data to locate slow endpoints | [pom.xml:31](../../../backend-v1/pom.xml#L31) | High | Low | 1 | §16, §7.5 |
+| [DEP-03](05_VERCEL_RENDER_ANALYSIS.md) | MEDIUM | The container image is not production-ready | [Dockerfile:1](../../../backend-v1/Dockerfile#L1) | High | Low | 2 | §21 |
+| [DEP-04](05_VERCEL_RENDER_ANALYSIS.md) | MEDIUM | Missing deployment basics: health endpoint, configurable port and graceful shutdown | [application.properties:5](../../../backend-v1/src/main/resources/application.properties#L5) | High | Low | 2 | §7.5, §21 |
+| [DEP-05](05_VERCEL_RENDER_ANALYSIS.md) | MEDIUM | The mobile release build is signed with the debug key and defaults to an emulator address | [build.gradle.kts:43](../../../mobile-v1/android/app/build.gradle.kts#L43) | High | Low | 3 | §21, §6.11 |
+| [SEC-04](07_SECURITY_AUDIT.md) | MEDIUM | Public endpoints have no rate limiting, and login lockout can be used against a victim | [AuthService.java:80](../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java#L80) | High | Medium | 2 | §20.1 |
+| [SEC-05](07_SECURITY_AUDIT.md) | MEDIUM | Renewing the session can sign users out by mistake | [interceptor.service.js:134](../../../frontend-v1/src/core/services/interceptor.service.js#L134) | High (failure handling), Medium (multi-tab) | Medium | 2 | §20.1 |
+| [SEC-06](07_SECURITY_AUDIT.md) | MEDIUM | Names are inserted unescaped into verification and password-reset emails | [MailService.java:281](../../../backend-v1/src/main/java/com/company/crm/common/mail/MailService.java#L281) | High | Low | 1 | §20.2 |
+| [SEC-07](07_SECURITY_AUDIT.md) | MEDIUM | Known vulnerabilities in frontend dependencies | [package.json:14](../../../frontend-v1/package.json#L14) | High (presence), Medium (exploitability) | Low | 2 | §22.1 |
+| [SEC-08](07_SECURITY_AUDIT.md) | MEDIUM | The web app sets no browser security headers although tokens are stored in web storage | [vercel.json:2](../../../frontend-v1/vercel.json#L2) | High | Low | 3 | §20.1 |
+| [FUN-06](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Existing records with incorrect or incomplete data are not flagged | [AiController.java:264](../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L264) | High | Medium | 3 | FR-AI-9.3 |
+| [FUN-07](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Converting a lead loses its history, value and plan check | [LeadService.java:217](../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java#L217) | High | Medium | 3 | FR-2.6, §12.1, FR-5.6 |
+| [FUN-08](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Discount approval has no self-approval or team check | [QuotationService.java:274](../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L274) | High | Low | 2 | BR-3, §14 |
+| [FUN-09](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Two quotations created at the same moment can get the same number, and one fails | [QuotationService.java:356](../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L356) | High | Low | 2 | FR-4.1 |
+| [FUN-10](03_FUNCTIONAL_AUDIT.md) | MEDIUM | The inbox can hide a salesperson's messages | [CommunicationService.java:120](../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java#L120) | High | Medium | 2 | FR-5.6, §12.4 |
+| [FUN-11](03_FUNCTIONAL_AUDIT.md) | MEDIUM | A sales manager without a team sees the whole company's data | [DataScopeResolver.java:73](../../../backend-v1/src/main/java/com/company/crm/common/scope/DataScopeResolver.java#L73) | High | Low | 2 | §14, §9 acceptance criteria |
+| [FUN-12](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Sales executives can assign records to other people | [LeadService.java:251](../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java#L251) | High | Low | 2 | §14, FR-2.3 |
+| [FUN-13](03_FUNCTIONAL_AUDIT.md) | MEDIUM | Email addresses are case-sensitive at sign-in | [AuthService.java:85](../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java#L85) | High | Low | 2 | §20.1, §15 |
+| [DAT-02](06_DATABASE_AUDIT.md) | MEDIUM | ERP synchronisation can stall on records with equal timestamps | [ErpSyncService.java:37](../../../backend-v1/src/main/java/com/company/crm/integration/service/ErpSyncService.java#L37) | High | Medium | 3 | §19 |
+| [DAT-03](06_DATABASE_AUDIT.md) | MEDIUM | No backup or restore procedure is documented | [docker-compose.yml:3](../../../backend-v1/docker-compose.yml#L3) | Medium | Low | 2 | §9.1, §21 |
+| [TST-01](08_ARCHITECTURE_CODE_QUALITY.md) | MEDIUM | The web app has no automated tests, and there are no end-to-end tests | [package.json:6](../../../frontend-v1/package.json#L6) | High | Medium | 3 | §22.1 |
+| [PERF-12](04_PERFORMANCE_AUDIT.md) | MEDIUM | Three statistical AI endpoints exceeded the 2-second target in the large-data test | [AiController.java:141](../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L141) | Medium | Medium | 2 | §7.1, FR-AI-1.1, FR-AI-2.1, FR-AI-2.2 |
+| [DB-01](06_DATABASE_AUDIT.md) | MEDIUM | 86 of 160 foreign keys have no index that starts with the key column | [V8__add_opportunities.sql:10](../../../backend-v1/src/main/resources/db/migration/V8__add_opportunities.sql#L10) | High (missing), Medium (user impact) | Low | 3 | §7.1, §20.4 |
+| [ARC-05](08_ARCHITECTURE_CODE_QUALITY.md) | MEDIUM | Scheduled jobs are not protected against running on two servers at once | [CampaignJobs.java:25](../../../backend-v1/src/main/java/com/company/crm/campaign/scheduler/CampaignJobs.java#L25) | Medium | Low | 4 | §7.3 |
+| [PERF-10](04_PERFORMANCE_AUDIT.md) | LOW | Background refreshes do unnecessary work | [NotificationBell.jsx:49](../../../frontend-v1/src/components/notification/NotificationBell.jsx#L49) | High | Low | 4 | §7.1 |
+| [SEC-09](07_SECURITY_AUDIT.md) | LOW | API documentation is public | [Security.java:70](../../../backend-v1/src/main/java/com/company/crm/common/security/Security.java#L70) | High | Low | 3 | §20.1 |
+| [SEC-10](07_SECURITY_AUDIT.md) | LOW | Responses reveal whether an email address is registered | [AuthService.java:87](../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java#L87) | Medium | Low | 4 | §20.1 |
+| [FUN-14](03_FUNCTIONAL_AUDIT.md) | LOW | Smaller validation gaps | [QuotationLineItemReqDto.java:21](../../../backend-v1/src/main/java/com/company/crm/quotation/dto/request/QuotationLineItemReqDto.java#L21) | High | Low | 3 | §15, FR-6.3 |
+| [ARC-01](08_ARCHITECTURE_CODE_QUALITY.md) | LOW | The API is not versioned | [AiController.java:51](../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L51) | High | Medium | 4 | §10.1 |
+| [ARC-03](08_ARCHITECTURE_CODE_QUALITY.md) | LOW | Java versions are inconsistent | [pom.xml:23](../../../backend-v1/pom.xml#L23) | High | Low | 4 | §7.6 |
+| [ARC-04](08_ARCHITECTURE_CODE_QUALITY.md) | LOW | Crash logs lie in the project folder | [hs_err_pid20944.log:1](../../../hs_err_pid20944.log#L1) | High | Low | 4 | §7.6 |
+| [TST-02](08_ARCHITECTURE_CODE_QUALITY.md) | LOW | The frontend lint check fails | [auth.service.js:24](../../../frontend-v1/src/core/services/auth.service.js#L24) | High | Low | 3 | §7.6 |
+| [DB-02](06_DATABASE_AUDIT.md) | LOW | The queue of unassigned tickets does not use the index built for it | [V18__add_dashboard_and_queue_indexes.sql:23](../../../backend-v1/src/main/resources/db/migration/V18__add_dashboard_and_queue_indexes.sql#L23) | High (test result), Low (production impact) | Low | 3 | §7.1, FR-6.2 |
+| [TST-03](08_ARCHITECTURE_CODE_QUALITY.md) | LOW | Three backend test files are empty | [UserServiceTest.java](../../../backend-v1/src/test/java/com/company/crm/user/UserServiceTest.java) | High | Low | 3 | §22.1 |
+| [ARC-02](08_ARCHITECTURE_CODE_QUALITY.md) | INFORMATIONAL | The technology stack differs from the SRS | [pom.xml:10](../../../backend-v1/pom.xml#L10) | High | Low | 4 | §8, §9.1 |

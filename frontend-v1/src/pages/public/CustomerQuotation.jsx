@@ -28,7 +28,9 @@ const CustomerQuotation = () => {
       .then(setQuotation)
       .catch((err) => setError(err.response?.status === 404
         ? 'This quotation link is not valid. Please check the link in your email.'
-        : 'We could not load this quotation. Please try again later.'));
+        : err.response?.status === 409
+          ? 'This quotation is being updated. You will receive the new version by email.'
+          : 'We could not load this quotation. Please try again later.'));
   }, [token]);
 
   const download = () => {

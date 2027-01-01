@@ -93,11 +93,11 @@ public class CommunicationService {
         boolean forCustomer = target.customer() != null && customerId != null;
         Long tenantId = target.tenant().getId();
         List<Communication> rows = forCustomer
-                ? communicationRepo.findByTenantIdAndCustomerIdOrderByOccurredAtDesc(tenantId, target.customer().getId())
+                ? communicationRepo.findCustomerTimeline(tenantId, target.customer().getId())
                 : communicationRepo.findByTenantIdAndLeadIdOrderByOccurredAtDesc(tenantId, target.lead().getId());
         // FR-5.6: meetings (FR-5.5) join the same timeline, placed at their start time.
         List<Meeting> meetings = forCustomer
-                ? meetingRepository.findByTenantIdAndCustomerIdOrderByStartsAtDesc(tenantId, target.customer().getId())
+                ? meetingRepository.findOfCustomer(tenantId, target.customer().getId())
                 : meetingRepository.findByTenantIdAndLeadIdOrderByStartsAtDesc(tenantId, target.lead().getId());
         return Stream.concat(rows.stream().map(this::toDto), meetings.stream().map(CommunicationService::meetingEntry))
                 .sorted(Comparator.comparing(CommunicationResDto::occurredAt, Comparator.nullsLast(Comparator.reverseOrder())))

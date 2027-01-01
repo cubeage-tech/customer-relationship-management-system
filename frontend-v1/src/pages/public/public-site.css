@@ -1,0 +1,83 @@
+@keyframes public-page-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.public-site-page .public-enter {
+  animation: public-page-arrive 420ms ease-out both;
+}
+
+.public-site-page .public-enter-delay {
+  animation-delay: 80ms;
+}
+
+.public-site-page a:focus-visible,
+.public-site-page button:focus-visible,
+.public-site-page input:focus-visible,
+.public-site-page select:focus-visible,
+.public-site-page textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.public-site-chrome .public-nav-link {
+  position: relative;
+}
+
+.public-site-chrome .public-nav-link::after {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.3rem;
+  left: 1rem;
+  height: 1px;
+  background: var(--primary);
+  content: "";
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 200ms ease;
+}
+
+.public-site-chrome .public-nav-link:hover::after,
+.public-site-chrome .public-nav-link[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+.public-site-chrome .public-mobile-menu {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 250ms ease, opacity 180ms ease;
+}
+
+.public-site-chrome .public-mobile-menu[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.public-site-chrome .public-mobile-menu__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-site-page .public-enter {
+    animation: none;
+  }
+
+  .public-site-page *,
+  .public-site-chrome * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .public-site-chrome .public-mobile-menu {
+    transition: none;
+  }
+}

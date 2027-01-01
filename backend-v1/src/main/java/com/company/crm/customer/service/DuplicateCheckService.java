@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 
 /**
  * VAL-1/VAL-3: before a customer, lead or contact is saved, the records of the same tenant that look
- * like the same company or person — the same email (customers, contacts and leads) or the same
+ * like the same company or person — the same email or phone (customers, contacts and leads) or the same
  * company name once case, punctuation and suffixes like "Pvt Ltd" are ignored, or (FR-AI-9.1) a
  * near-identical customer name. It is a warning,
  * not a block. A match the user may not open shows only that it exists, not whose it is.
@@ -44,8 +44,15 @@ public class DuplicateCheckService {
     private final DataScopeResolver dataScopeResolver;
     private final DuplicateDetectionService detection;
 
-    /** What is being saved: type customer | lead | contact; {@code excludeId} is the record being edited. */
-    public record CheckReq(String type, String companyName, String email, Long excludeId) {}
+    /**
+     * What is being saved: type customer | lead | contact; {@code excludeId} is the record being
+     * edited; {@code customerId} (contacts) is their customer, whose own email or phone they may well share. */
+    public record CheckReq(String type, String companyName, String email, String phone, Long excludeId, Long customerId) {
+
+        public CheckReq(String type, String companyName, String email, Long excludeId) {
+            this(type, companyName, email, null, excludeId, null);
+        }
+    }
 
     /** A possible duplicate; {@code recordId} and {@code name} are null when the caller can't open it. */
     public record Match(String recordType, Long recordId, String name, String matchedOn) {}
@@ -65,14 +72,12 @@ public class DuplicateCheckService {
 
         String emailHash = req.email() != null && req.email().contains("@") ? encryption.emailIndex(req.email()) : null;
         if (emailHash != null) {
-            add(matches, scope, "email", jdbc.queryForList("SELECT 'customer' AS type, id, company_name AS name, owner_id FROM customers "
-                    + "WHERE tenant_id = ? AND email_hash = ? AND erased_at IS NULL AND id <> ?", tenantId, emailHash, exclude(req, type, "customer")));
-            add(matches, scope, "email", jdbc.queryForList("SELECT 'customer' AS type, c.id, c.company_name || ' — ' || cc.name AS name, c.owner_id "
-                    + "FROM customer_contacts cc JOIN customers c ON c.id = cc.customer_id "
-                    + "WHERE c.tenant_id = ? AND cc.email_hash = ? AND c.erased_at IS NULL AND cc.id <> ?", tenantId, emailHash, exclude(req, type, "contact")));
-            add(matches, scope, "email", jdbc.queryForList("SELECT 'lead' AS type, id, lead_name || ' (' || company_name || ')' AS name, owner_id FROM leads "
-                    + "WHERE tenant_id = ? AND email_hash = ? AND erased_at IS NULL AND converted_customer_id IS NULL AND id <> ?",
-                    tenantId, emailHash, exclude(req, type, "lead")));
+            byContact(matches, scope, req, type, tenantId, "email", "email_hash", emailHash);
+        }
+        // FR-AI-9.2: one person, two addresses - the phone number still gives it away
+        String phoneHash = req.phone() == null || req.phone().isBlank() ? null : encryption.phoneIndex(req.phone());
+        if (phoneHash != null) {
+            byContact(matches, scope, req, type, tenantId, "phone", "phone_hash", phoneHash);
         }
 
         String name = normalize(req.companyName());
@@ -87,6 +92,20 @@ public class DuplicateCheckService {
             add(matches, scope, "similar company name", detection.similarNames(tenantId, req.companyName(), exclude(req, type, "customer")));
         }
         return new ArrayList<>(matches.values()).subList(0, Math.min(MAX_MATCHES, matches.size()));
+    }
+
+    /** Customers, contacts and open leads with the same email or phone ({@code column}: a fixed name). */
+    private void byContact(Map<String, Match> matches, DataScope scope, CheckReq req, String type, Long tenantId, String matchedOn,
+                           String column, String hash) {
+        add(matches, scope, matchedOn, jdbc.queryForList("SELECT 'customer' AS type, id, company_name AS name, owner_id FROM customers "
+                + "WHERE tenant_id = ? AND " + column + " = ? AND erased_at IS NULL AND id <> ?", tenantId, hash,
+                type.equals("contact") && req.customerId() != null ? req.customerId() : exclude(req, type, "customer")));
+        add(matches, scope, matchedOn, jdbc.queryForList("SELECT 'customer' AS type, c.id, c.company_name || ' — ' || cc.name AS name, c.owner_id "
+                + "FROM customer_contacts cc JOIN customers c ON c.id = cc.customer_id "
+                + "WHERE c.tenant_id = ? AND cc." + column + " = ? AND c.erased_at IS NULL AND cc.id <> ?", tenantId, hash, exclude(req, type, "contact")));
+        add(matches, scope, matchedOn, jdbc.queryForList("SELECT 'lead' AS type, id, lead_name || ' (' || company_name || ')' AS name, owner_id FROM leads "
+                + "WHERE tenant_id = ? AND " + column + " = ? AND erased_at IS NULL AND converted_customer_id IS NULL AND id <> ?",
+                tenantId, hash, exclude(req, type, "lead")));
     }
 
     /** "Acme Industries Pvt. Ltd." and "ACME INDUSTRIES PRIVATE LIMITED" both become "acmeindustries". */

@@ -10,9 +10,12 @@ export const updateLead = (id, data) => ApiService.updateLead(id, data);
 
 export const deleteLead = (id) => ApiService.deleteLead(id);
 
-/** BR-1: skipping stages needs force (an override), with an optional reason for the audit log. */
-export const changeLeadStage = (id, stage, force = false, overrideReason) =>
-  ApiService.changeLeadStage(id, { stage, force, overrideReason });
+/**
+ * BR-1: skipping stages needs force (an override), with an optional reason for the audit log.
+ * FR-2.6: converting a company that seems to be a customer already needs confirmDuplicate.
+ */
+export const changeLeadStage = (id, stage, { force = false, overrideReason, confirmDuplicate = false } = {}) =>
+  ApiService.changeLeadStage(id, { stage, force, overrideReason, confirmDuplicate });
 
 export const assignLead = (id, ownerId) => ApiService.assignLead(id, { ownerId });
 

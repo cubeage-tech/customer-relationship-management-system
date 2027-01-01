@@ -48,6 +48,12 @@ public class CommissionService {
 
     // ==================== AC-8.2: recording ====================
 
+    /** FR-8.5: whether a commission was ever recorded for the deal (also a voided or paid one). */
+    @Transactional(readOnly = true)
+    public boolean hasEntry(Long opportunityId) {
+        return entryRepository.findByOpportunityId(opportunityId).isPresent();
+    }
+
     /** Called by OpportunityService in the stage-change transaction. */
     @Transactional
     public void onStageChanged(Opportunity opportunity, String previousStage) {

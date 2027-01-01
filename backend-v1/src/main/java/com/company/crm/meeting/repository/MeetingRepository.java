@@ -16,8 +16,11 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
     @EntityGraph(attributePaths = {"organizer", "customer", "lead"})
     Optional<Meeting> findByIdAndTenantId(Long id, Long tenantId);
 
+    /** A customer's meetings, including those held with the lead it came from (FR-2.6). */
     @EntityGraph(attributePaths = {"organizer", "customer", "lead"})
-    List<Meeting> findByTenantIdAndCustomerIdOrderByStartsAtDesc(Long tenantId, Long customerId);
+    @Query("select m from Meeting m left join m.lead l where m.tenant.id = :tenantId"
+            + " and (m.customer.id = :customerId or l.convertedCustomer.id = :customerId) order by m.startsAt desc")
+    List<Meeting> findOfCustomer(@Param("tenantId") Long tenantId, @Param("customerId") Long customerId);
 
     @EntityGraph(attributePaths = {"organizer", "customer", "lead"})
     List<Meeting> findByTenantIdAndLeadIdOrderByStartsAtDesc(Long tenantId, Long leadId);

@@ -225,12 +225,17 @@ export const QUOTATION_STATUS_LABELS = {
 };
 
 /** Statuses that can be recorded on the customer's behalf once a quotation has been sent. */
-export const QUOTATION_CUSTOMER_STATUS_OPTIONS = [
-  QUOTATION_STATUSES.VIEWED,
-  QUOTATION_STATUSES.APPROVED,
-  QUOTATION_STATUSES.REJECTED,
-  QUOTATION_STATUSES.EXPIRED,
-].map((value) => ({ value, label: QUOTATION_STATUS_LABELS[value] }));
+// Which ones apply depends on the current status — mirrors backend QuotationService.RECORDABLE.
+const { PENDING, VIEWED, APPROVED, REJECTED, EXPIRED } = QUOTATION_STATUSES;
+const RECORDABLE_RESPONSES = {
+  [PENDING]: [VIEWED, APPROVED, REJECTED, EXPIRED],
+  [VIEWED]: [APPROVED, REJECTED, EXPIRED],
+  [EXPIRED]: [APPROVED, REJECTED],
+  [APPROVED]: [REJECTED],
+  [REJECTED]: [APPROVED],
+};
+export const quotationResponseOptions = (status) =>
+  (RECORDABLE_RESPONSES[status] || []).map((value) => ({ value, label: QUOTATION_STATUS_LABELS[value] }));
 
 // Discount approval status — mirrors backend DiscountApprovalStatus db values (BR-3/FR-4.3).
 export const DISCOUNT_APPROVAL_STATUS_LABELS = {

@@ -15,18 +15,20 @@ const FAQ = () => {
   ];
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-6 py-8 mb-16">
-      <h2 className="text-2xl font-bold text-slate-900 mb-6">Pricing FAQ</h2>
+    <section className="public-enter-delay w-full px-4 pb-14 pt-8 sm:px-6 sm:pb-20">
+      <div className="mx-auto max-w-7xl">
+      <h2 className="mb-6 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Pricing FAQ</h2>
       
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {faqs.map((faq, idx) => (
-          <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)]">
-            <h3 className="font-semibold text-slate-900 mb-3">{faq.question}</h3>
-            <p className="text-sm text-slate-500 leading-relaxed">{faq.answer}</p>
-          </div>
+      <div className="grid gap-4 md:grid-cols-3 md:gap-5">
+        {faqs.map((faq) => (
+          <article key={faq.question} className="surface-card h-full p-5 sm:p-6">
+            <h3 className="mb-3 font-semibold text-slate-900">{faq.question}</h3>
+            <p className="text-sm leading-relaxed text-slate-500">{faq.answer}</p>
+          </article>
         ))}
       </div>
-    </div>
+      </div>
+    </section>
   );
 };
 

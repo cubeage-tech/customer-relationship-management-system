@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Archive, Building2, CheckCircle2, CircleAlert, Mail, Phone, Plus, RotateCcw, Search, Users, X } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import AtRiskCustomers from '../../components/ai/AtRiskCustomers';
-import DuplicateCustomers from '../../components/ai/DuplicateCustomers';
+import DataQuality from '../../components/ai/DataQuality';
 import { USER_ROLES } from '../../core/constants/app.constant';
 import Button from '../../components/common/Button';
 import DuplicateWarning from '../../components/common/DuplicateWarning';
@@ -149,8 +149,9 @@ const Customers = () => {
 
       {/* FR-AI-6.2 */}
       <AtRiskCustomers />
-      {/* FR-AI-9.1 */}
-      {is([USER_ROLES.ADMIN, USER_ROLES.SALES_MANAGER, USER_ROLES.SALES_EXECUTIVE]) && <DuplicateCustomers />}
+      {/* FR-AI-9 */}
+      {is([USER_ROLES.ADMIN, USER_ROLES.SALES_MANAGER, USER_ROLES.SALES_EXECUTIVE])
+        && <DataQuality canMerge={is([USER_ROLES.ADMIN, USER_ROLES.SALES_MANAGER])} onChanged={refresh} />}
 
       {canCreate && showForm && (
         <div

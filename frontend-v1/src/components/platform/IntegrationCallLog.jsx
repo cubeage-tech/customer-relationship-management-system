@@ -5,7 +5,7 @@ import { getIntegrationCalls } from '../../core/services/admin.service';
 
 const PROVIDERS = [
   ['', 'All services'], ['smtp', 'Email (SMTP)'], ['twilio', 'SMS / WhatsApp (Twilio)'], ['fcm', 'Mobile push (Firebase)'],
-  ['anthropic', 'AI (Anthropic)'], ['razorpay', 'Payments (Razorpay)'], ['imap', 'Email replies (IMAP)'],
+  ['anthropic', 'AI (Anthropic)'], ['xai', 'AI (xAI Grok)'], ['groq', 'AI (Groq)'], ['razorpay', 'Payments (Razorpay)'], ['imap', 'Email replies (IMAP)'],
   ['hibp', 'Breached-password check'], ['ops_webhook', 'Ops alert webhook'],
 ];
 const LABELS = Object.fromEntries(PROVIDERS);

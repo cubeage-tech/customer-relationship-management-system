@@ -18,9 +18,9 @@ import {
   LEAD_STAGE_OPTIONS,
 } from '../../core/constants/app.constant';
 import RoutePath from '../../core/constants/routes.constant';
-import { getLead, updateLead, changeLeadStage, assignLead, assignLeadTeam, listAssignableTeams } from '../../core/services/lead.service';
+import { getLead, updateLead, assignLead, assignLeadTeam, listAssignableTeams } from '../../core/services/lead.service';
 import { apiErrorMessage } from '../../core/utils/apiError';
-import { askOverrideReason, isStageSkip } from '../../core/utils/stageOverride';
+import { moveLeadToStage } from '../../core/utils/leadStage';
 import { listUsers } from '../../core/services/user.service';
 import CommunicationTimeline from '../../components/communication/CommunicationTimeline';
 import MeetingsPanel from '../../components/meeting/MeetingsPanel';
@@ -100,21 +100,10 @@ const LeadDetail = () => {
     if (nextStage === lead.stage) return;
     setStageError('');
     try {
-      const saved = await changeLeadStage(id, nextStage);
-      setLead(saved);
+      const saved = await moveLeadToStage(id, nextStage);
+      if (saved) setLead(saved);
     } catch (err) {
-      if (!isStageSkip(err)) {
-        setStageError(err.response?.data?.message || 'Could not update the stage.');
-        return;
-      }
-      const reason = askOverrideReason();
-      if (reason === null) return;
-      try {
-        const saved = await changeLeadStage(id, nextStage, true, reason);
-        setLead(saved);
-      } catch (retryErr) {
-        setStageError(retryErr.response?.data?.message || 'Could not update the stage.');
-      }
+      setStageError(err.response?.data?.message || 'Could not update the stage.');
     }
   };
 

@@ -1,0 +1,298 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SRS compliance</title><style>body{font:16px/1.55 system-ui,Segoe UI,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#1c2430;background:#fff}h1,h2,h3{line-height:1.25}h2{margin-top:2.2rem;border-bottom:1px solid #d5dbe3;padding-bottom:.3rem}h3{margin-top:1.8rem}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}th,td{border:1px solid #d5dbe3;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f1f4f8}a{color:#0b5cad}code{background:#f1f4f8;padding:.1em .3em;border-radius:3px}.CRITICAL,.FAIL{color:#a61b1b;font-weight:600}.HIGH{color:#a34a00;font-weight:600}.PARTIAL,.MEDIUM{color:#7a5a00;font-weight:600}.PASS{color:#1c6b36;font-weight:600}</style></head><body><h1>SRS compliance</h1>
+<p>Reference: <a href="../../SmartCRM_AI_SRS.pdf">SmartCRM_AI_SRS.pdf</a> v1.0. 200 requirements were evaluated.</p>
+<div class=t><table><tr><th>Status</th><th>Count</th></tr>
+<tr><td class=PASS>PASS</td><td>134</td></tr>
+<tr><td class=PARTIAL>PARTIAL</td><td>31</td></tr>
+<tr><td class=FAIL>FAIL</td><td>7</td></tr>
+<tr><td class=NOT>NOT VERIFIED</td><td>24</td></tr>
+<tr><td class=NOT>NOT APPLICABLE</td><td>4</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>200</strong></td></tr>
+</table></div>
+<h2>How to read this</h2>
+<ul>
+<li><strong>PASS</strong> means the feature was found in the code (screen, API, validation, permission and storage as applicable). Where a test exists, it is part of the evidence. PASS does not mean the screen was operated live.</li>
+<li><strong>PARTIAL</strong> means it exists, with a gap named in the note.</li>
+<li><strong>NOT VERIFIED</strong> needs a live service, a device, production data or people.</li>
+<li>Sections 6.1 to 6.11 and 13 use the SRS's own IDs. IDs such as <code>NFR-7.1a</code> or <code>ROLE-3</code> were assigned here to SRS statements without a number; the digits give the section.</li>
+<li>The SRS marks many targets, roles and validation limits as assumptions to be confirmed by the client.</li>
+</ul>
+<h2>Failed requirements</h2>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Reason</th></tr>
+<tr><td>FR-AI-9.3</td><td>Flag incorrect or incomplete data</td><td>Not found (FUN-06)</td></tr>
+<tr><td>FR-AI-9.4</td><td>Guided merge</td><td>Not found (FUN-05)</td></tr>
+<tr><td>DB-9.1b</td><td>MongoDB for semi-structured data</td><td>Not used (ARC-02); low practical impact</td></tr>
+<tr><td>API-10.1a</td><td>Versioned REST API</td><td>/api without a version (ARC-01)</td></tr>
+<tr><td>INT-6</td><td>Cloud storage</td><td>Local disk only (DAT-01)</td></tr>
+<tr><td>DEP-21c</td><td>CI/CD builds, tests and deploys</td><td>DEP-02</td></tr>
+<tr><td>TST-22c</td><td>End-to-end workflow tests</td><td>TST-01</td></tr>
+</table></div>
+<h2>All requirements</h2>
+<h3>6.1 Customer management</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-1.1</td><td>Create, view, edit and archive customers</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>-</td></tr>
+<tr><td>FR-1.2</td><td>Several contact persons per customer</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>-</td></tr>
+<tr><td>FR-1.3</td><td>Chronological purchase history</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>Covered by CustomerPurchaseHistoryIntegrationTest</td></tr>
+<tr><td>FR-1.4</td><td>Chronological communication history</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/CommunicationController.java">CommunicationController.java</a></td><td>History from before lead conversion is missing: see FR-2.6</td></tr>
+<tr><td>FR-1.5</td><td>Upload, view, download and delete documents</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/storage/LocalDocumentStorage.java">LocalDocumentStorage.java</a></td><td>Works, but files are on local disk and can be lost (DAT-01)</td></tr>
+<tr><td>FR-1.6</td><td>Industry from a configurable list</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/industry/controller/IndustryController.java">IndustryController.java</a></td><td>-</td></tr>
+<tr><td>FR-1.7</td><td>Customer 360 view on one screen</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/customers/CustomerDetail.jsx">CustomerDetail.jsx</a></td><td>-</td></tr>
+</table></div>
+<h3>6.2 Lead management</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-2.1</td><td>Create leads with the minimum fields</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>Default stage is New Lead</td></tr>
+<tr><td>FR-2.2</td><td>Track lead source</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>-</td></tr>
+<tr><td>FR-2.3</td><td>Manual and automatic assignment to a person or team</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadAssignmentRuleController.java">LeadAssignmentRuleController.java</a></td><td>Role check gap: FUN-12</td></tr>
+<tr><td>FR-2.4</td><td>Move leads through the defined stages</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>-</td></tr>
+<tr><td>FR-2.5</td><td>Follow-up reminders, due and overdue</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>Delivery depends on the shared scheduler (PERF-03)</td></tr>
+<tr><td>FR-2.6</td><td>Convert to customer and opportunity, preserving history</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>History, value and plan check are not carried over (FUN-07)</td></tr>
+<tr><td>FR-2.7</td><td>Filter and search by status, source, owner, industry</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/repository/LeadSpecifications.java">LeadSpecifications.java</a></td><td>-</td></tr>
+</table></div>
+<h3>6.3 Sales pipeline</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-3.1</td><td>Create opportunities linked to a customer</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/sales/controller/OpportunityController.java">OpportunityController.java</a></td><td>-</td></tr>
+<tr><td>FR-3.2</td><td>Configurable sales stages</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/sales/controller/PipelineStageController.java">PipelineStageController.java</a></td><td>-</td></tr>
+<tr><td>FR-3.3</td><td>Kanban view with value per stage</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx">Opportunities.jsx</a></td><td>Slow with large data (PERF-04)</td></tr>
+<tr><td>FR-3.4</td><td>Loss reason required</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/sales/service/OpportunityService.java">OpportunityService.java</a></td><td>-</td></tr>
+<tr><td>FR-3.5</td><td>Team and individual performance views</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/sales/controller/OpportunityController.java">OpportunityController.java</a></td><td>-</td></tr>
+</table></div>
+<h3>6.4 Quotations</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-4.1</td><td>Create quotations with line items and discounts</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></td><td>Approved quotations stay editable (FUN-02); numbering race (FUN-09)</td></tr>
+<tr><td>FR-4.2</td><td>Product and service price list</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/ProductController.java">ProductController.java</a></td><td>-</td></tr>
+<tr><td>FR-4.3</td><td>Discounts above the threshold go to an approver</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></td><td>Can be bypassed (FUN-01, FUN-08)</td></tr>
+<tr><td>FR-4.4</td><td>Formatted PDF proposal</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></td><td>Covered by QuotationBrandingIntegrationTest</td></tr>
+<tr><td>FR-4.5</td><td>Track the customer's response</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/PublicQuotationController.java">PublicQuotationController.java</a></td><td>Status changes are not guarded (FUN-01, FUN-02)</td></tr>
+<tr><td>FR-4.6</td><td>AI-assisted quotation draft</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiQuotationDraftService.java">AiQuotationDraftService.java</a></td><td>-</td></tr>
+<tr><td>FR-4.7</td><td>AI price recommendation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/PriceRecommendationService.java">PriceRecommendationService.java</a></td><td>-</td></tr>
+<tr><td>FR-4.8</td><td>Estimated margin before sending</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></td><td>Covered by QuotationMarginIntegrationTest</td></tr>
+</table></div>
+<h3>6.5 Communication</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-5.1</td><td>Send and receive email, logged on the record</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/CommunicationController.java">CommunicationController.java</a></td><td>Implemented, but sending can hang (PERF-01)</td></tr>
+<tr><td>FR-5.2</td><td>Send and receive WhatsApp</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/TwilioWebhookController.java">TwilioWebhookController.java</a></td><td>Code and signature tests exist; needs a live Twilio account</td></tr>
+<tr><td>FR-5.3</td><td>SMS alerts for configurable events</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/notification/service/CustomerNotifier.java">CustomerNotifier.java</a></td><td>Code exists; no SMS was sent</td></tr>
+<tr><td>FR-5.4</td><td>Manual and automatic call records</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/CommunicationController.java">CommunicationController.java</a></td><td>Covered by AutomaticCallLogIntegrationTest</td></tr>
+<tr><td>FR-5.5</td><td>Schedule meetings with reminders and calendar</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/meeting/controller/MeetingController.java">MeetingController.java</a></td><td>-</td></tr>
+<tr><td>FR-5.6</td><td>All communication in one customer timeline</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/CommunicationController.java">CommunicationController.java</a></td><td>The separate inbox can hide messages (FUN-10)</td></tr>
+</table></div>
+<h3>6.6 Service and support</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-6.1</td><td>Log complaints with priority, by customer or staff</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/PublicSupportController.java">PublicSupportController.java</a></td><td>-</td></tr>
+<tr><td>FR-6.2</td><td>Unique tickets with status tracking</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/ServiceTicketController.java">ServiceTicketController.java</a></td><td>-</td></tr>
+<tr><td>FR-6.3</td><td>Manual and automatic technician assignment</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/TicketAssignmentRuleController.java">TicketAssignmentRuleController.java</a></td><td>Any role can be assigned as technician (FUN-14)</td></tr>
+<tr><td>FR-6.4</td><td>SLA timers and escalation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/scheduler/TicketEscalationJob.java">TicketEscalationJob.java</a></td><td>Depends on the shared scheduler (PERF-03)</td></tr>
+<tr><td>FR-6.5</td><td>Customer feedback on closure</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/PublicSupportController.java">PublicSupportController.java</a></td><td>-</td></tr>
+</table></div>
+<h3>6.7 Marketing</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-7.1</td><td>Create, schedule and launch campaigns</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/CampaignController.java">CampaignController.java</a></td><td>Large launches need profiling (PERF-06)</td></tr>
+<tr><td>FR-7.2</td><td>Customer segmentation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/SegmentController.java">SegmentController.java</a></td><td>-</td></tr>
+<tr><td>FR-7.3</td><td>Track promotion use and redemption</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/PromotionController.java">PromotionController.java</a></td><td>-</td></tr>
+<tr><td>FR-7.4</td><td>Campaign metrics</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/CampaignTrackingController.java">CampaignTrackingController.java</a></td><td>-</td></tr>
+<tr><td>FR-7.5</td><td>AI segment recommendation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/CampaignController.java">CampaignController.java</a></td><td>-</td></tr>
+<tr><td>FR-7.6</td><td>AI campaign prediction</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/CampaignController.java">CampaignController.java</a></td><td>-</td></tr>
+<tr><td>FR-7.7</td><td>AI personalised offers</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>-</td></tr>
+</table></div>
+<h3>6.8 Sales team</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-8.1</td><td>Targets per person or team</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>-</td></tr>
+<tr><td>FR-8.2</td><td>Attainment against target</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>-</td></tr>
+<tr><td>FR-8.3</td><td>Sales activity log</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>-</td></tr>
+<tr><td>FR-8.4</td><td>Attendance with check-in and check-out</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>-</td></tr>
+<tr><td>FR-8.5</td><td>Commission from configurable rules</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>Calculation works, but records can be deleted with the deal (FUN-03)</td></tr>
+</table></div>
+<h3>6.9 Dashboard and reports</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-9.1</td><td>Configurable dashboard with headline metrics</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/DashboardController.java">DashboardController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.2</td><td>Sales report</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.3</td><td>Customer report</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.4</td><td>Revenue report</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.5</td><td>Team performance report</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.6</td><td>Filters by date, industry, team and user</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>FR-9.7</td><td>Report export</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>Covered by ReportExportAndScheduleIntegrationTest</td></tr>
+</table></div>
+<h3>6.10 AI features</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-AI-1.1</td><td>Lead score from 0 to 100</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/LeadScoringService.java">LeadScoringService.java</a></td><td>Rule-based statistics, not machine learning</td></tr>
+<tr><td>FR-AI-1.2</td><td>Probability label</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/LeadScoringService.java">LeadScoringService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-1.3</td><td>Sort and filter by score</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/leads/Leads.jsx">Leads.jsx</a></td><td>-</td></tr>
+<tr><td>FR-AI-2.1</td><td>Revenue forecast</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/ForecastService.java">ForecastService.java</a></td><td>Slow at scale (PERF-12)</td></tr>
+<tr><td>FR-AI-2.2</td><td>Close probability per deal</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/DealProbabilityService.java">DealProbabilityService.java</a></td><td>Slow at scale (PERF-12)</td></tr>
+<tr><td>FR-AI-2.3</td><td>Forecast compared with target</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/ForecastService.java">ForecastService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-3.1</td><td>Product recommendations</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/ProductRecommendationService.java">ProductRecommendationService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-3.2</td><td>Best contact time</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/ContactTimeService.java">ContactTimeService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-3.3</td><td>Sales approach and talking points</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>Covered by SalesAssistantIntegrationTest</td></tr>
+<tr><td>FR-AI-4.1</td><td>Natural-language chat</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a></td><td>Answer quality needs a live AI provider</td></tr>
+<tr><td>FR-AI-4.2</td><td>Structured results with summary</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-4.3</td><td>Suggested next action</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-4.4</td><td>Chat limited to authorised data</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-5.1</td><td>Draft from a short instruction</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiWritingService.java">AiWritingService.java</a></td><td>Needs a live AI provider</td></tr>
+<tr><td>FR-AI-5.2</td><td>Review before sending</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiDraftService.java">AiDraftService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-5.3</td><td>Email, follow-up, campaign and proposal content</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiWritingService.java">AiWritingService.java</a></td><td>Types are supported; text quality not assessed</td></tr>
+<tr><td>FR-AI-6.1</td><td>Sentiment classification</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/SentimentService.java">SentimentService.java</a></td><td>Accuracy needs a live provider and labelled data</td></tr>
+<tr><td>FR-AI-6.2</td><td>Churn-risk flag to owner and manager</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/ChurnRiskService.java">ChurnRiskService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-6.3</td><td>Sentiment trend</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/SentimentTrendService.java">SentimentTrendService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-7.1</td><td>Meeting recording with consent</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/meeting/controller/MeetingRecordingController.java">MeetingRecordingController.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-7.2</td><td>AI meeting summary</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/MeetingSummaryService.java">MeetingSummaryService.java</a></td><td>Needs a live AI provider</td></tr>
+<tr><td>FR-AI-7.3</td><td>Action items become tasks</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/task/controller/TaskController.java">TaskController.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-8.1</td><td>Analyse activity and conversion</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/SalesPerformanceService.java">SalesPerformanceService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-8.2</td><td>Personal coaching suggestions</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/SalesCoachService.java">SalesCoachService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-8.3</td><td>Visible to salesperson and manager</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/CoachingController.java">CoachingController.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-9.1</td><td>Detect duplicate customers</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/DuplicateDetectionService.java">DuplicateDetectionService.java</a></td><td>-</td></tr>
+<tr><td>FR-AI-9.2</td><td>Detect duplicate contacts</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/service/DuplicateCheckService.java">DuplicateCheckService.java</a></td><td>Only by email, and only on entry</td></tr>
+<tr><td>FR-AI-9.3</td><td>Flag incorrect or incomplete data</td><td class=FAIL>FAIL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>Not found (FUN-06)</td></tr>
+<tr><td>FR-AI-9.4</td><td>Guided merge</td><td class=FAIL>FAIL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>Not found (FUN-05)</td></tr>
+</table></div>
+<h3>6.11 Mobile app</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FR-M.1</td><td>Log customer visits</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/ui/visit_form.dart">visit_form.dart</a></td><td>-</td></tr>
+<tr><td>FR-M.2</td><td>View and update leads and opportunities</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/ui/pipeline_screens.dart">pipeline_screens.dart</a></td><td>-</td></tr>
+<tr><td>FR-M.3</td><td>Submit meeting reports</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/ui/meetings_screen.dart">meetings_screen.dart</a></td><td>-</td></tr>
+<tr><td>FR-M.4</td><td>Push notifications</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../mobile-v1/lib/push/push_service.dart">push_service.dart</a></td><td>Needs a device and a configured Firebase project</td></tr>
+<tr><td>FR-M.5</td><td>Attendance check-in and check-out</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/ui/today_screen.dart">today_screen.dart</a></td><td>-</td></tr>
+<tr><td>FR-M.6</td><td>Offline use with synchronisation</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/sync/outbox.dart">outbox.dart</a></td><td>Covered by sync_test.dart</td></tr>
+</table></div>
+<h3>7 Non-functional requirements</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>NFR-7.1a</td><td>Dashboard loads within 3 s</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/DashboardController.java">DashboardController.java</a></td><td>No live measurement was possible</td></tr>
+<tr><td>NFR-7.1b</td><td>Search and filter within 2 s</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/performance/ScalePerformanceTest.java">ScalePerformanceTest.java</a></td><td>26 to 264 ms locally with 50,000 leads; network time not included</td></tr>
+<tr><td>NFR-7.1c</td><td>Statistical AI within 2 s</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/performance/ScalePerformanceTest.java">ScalePerformanceTest.java</a></td><td>4 of 7 calls met the target, 3 exceeded it (PERF-12)</td></tr>
+<tr><td>NFR-7.1d</td><td>Generative AI within 8 s</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></td><td>Two chained 8 s calls are possible (PERF-07)</td></tr>
+<tr><td>NFR-7.2a</td><td>TLS 1.2 or higher</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/core/services/interceptor.service.js">interceptor.service.js</a></td><td>Provided by the hosts; not tested</td></tr>
+<tr><td>NFR-7.2b</td><td>Encryption of sensitive data at rest</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/storage/LocalDocumentStorage.java">LocalDocumentStorage.java</a></td><td>Personal fields are encrypted, files are not (DAT-01)</td></tr>
+<tr><td>NFR-7.2c</td><td>Role-based access control</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/security/RoleExpressions.java">RoleExpressions.java</a></td><td>EndpointAuthorizationCoverageTest</td></tr>
+<tr><td>NFR-7.2d</td><td>Audit trail</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/audit/AuditController.java">AuditController.java</a></td><td>-</td></tr>
+<tr><td>NFR-7.3a</td><td>Horizontal scaling</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/storage/LocalDocumentStorage.java">LocalDocumentStorage.java</a></td><td>Local files (DAT-01); scheduled jobs have no shared lock</td></tr>
+<tr><td>NFR-7.3b</td><td>Add tenants without downtime</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/auth/controller/AuthController.java">AuthController.java</a></td><td>Self-service sign-up</td></tr>
+<tr><td>NFR-7.4a</td><td>Retry and queue for outbound integrations</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailOutboxService.java">MailOutboxService.java</a></td><td>Exists, but starts only after a failure, never after a hang (PERF-01)</td></tr>
+<tr><td>NFR-7.4b</td><td>Mobile offline queue</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/sync/outbox.dart">outbox.dart</a></td><td>-</td></tr>
+<tr><td>NFR-7.5</td><td>99.5% monthly uptime</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></td><td>No monitoring data available</td></tr>
+<tr><td>NFR-7.6a</td><td>Modular code</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>Package per module</td></tr>
+<tr><td>NFR-7.6b</td><td>Stages, SLA and commission configurable</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/tenant/controller/TenantSettingsController.java">TenantSettingsController.java</a></td><td>-</td></tr>
+<tr><td>NFR-7.7</td><td>WCAG 2.1 AA</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>No accessibility test was run</td></tr>
+<tr><td>NFR-7.8</td><td>Latest two versions of four browsers</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>No browser matrix was run</td></tr>
+<tr><td>NFR-7.9</td><td>Responsive web app</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>Responsive classes exist; not checked on devices</td></tr>
+</table></div>
+<h3>8-10 Architecture, database, API</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>ARCH-8</td><td>Specified technology stack</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/pom.xml">pom.xml</a></td><td>Different backend, frontend and AI provider (ARC-02)</td></tr>
+<tr><td>DB-9.1a</td><td>PostgreSQL as system of record</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></td><td>-</td></tr>
+<tr><td>DB-9.1b</td><td>MongoDB for semi-structured data</td><td class=FAIL>FAIL</td><td><a href="../../../backend-v1/pom.xml">pom.xml</a></td><td>Not used (ARC-02); low practical impact</td></tr>
+<tr><td>DB-9.1c</td><td>Tenant data isolation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/ScopeSpecifications.java">ScopeSpecifications.java</a></td><td>Covered by isolation tests</td></tr>
+<tr><td>DB-9.1d</td><td>Scheduled backups with retention</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/docker-compose.yml">docker-compose.yml</a></td><td>Not in the repository (DAT-03)</td></tr>
+<tr><td>API-10.1a</td><td>Versioned REST API</td><td class=FAIL>FAIL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>/api without a version (ARC-01)</td></tr>
+<tr><td>API-10.1b</td><td>Token authentication</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/security/JwtAuthFilter.java">JwtAuthFilter.java</a></td><td>-</td></tr>
+<tr><td>API-10.1c</td><td>Role check on every endpoint</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/security/EndpointAuthorizationCoverageTest.java">EndpointAuthorizationCoverageTest.java</a></td><td>-</td></tr>
+<tr><td>API-10.1d</td><td>Standard errors with request ID</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/exception/GlobalExceptionHandler.java">GlobalExceptionHandler.java</a></td><td>-</td></tr>
+<tr><td>API-10.1e</td><td>Asynchronous handling for long AI calls</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>AI calls are synchronous with a time limit</td></tr>
+<tr><td>API-10.2</td><td>API groups for all modules</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/DataModelAndApiGroupsIntegrationTest.java">DataModelAndApiGroupsIntegrationTest.java</a></td><td>-</td></tr>
+</table></div>
+<h3>11-12 UI and navigation</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>UI-11.1a</td><td>Persistent main navigation</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>-</td></tr>
+<tr><td>UI-11.1b</td><td>Customer 360 as one page</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/customers/CustomerDetail.jsx">CustomerDetail.jsx</a></td><td>-</td></tr>
+<tr><td>UI-11.1c</td><td>Kanban with drag and drop</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/leads/Leads.jsx">Leads.jsx</a></td><td>-</td></tr>
+<tr><td>UI-11.1d</td><td>AI content marked and reviewed</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiDraftService.java">AiDraftService.java</a></td><td>-</td></tr>
+<tr><td>UI-11.1e</td><td>Consistent design system</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>No visual review was made</td></tr>
+<tr><td>UI-11.1f</td><td>Inline validation</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/auth/Signup.jsx">Signup.jsx</a></td><td>-</td></tr>
+<tr><td>UI-11.2a</td><td>Summary cards and charts</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/dashboard/ExecutiveDashboard.jsx">ExecutiveDashboard.jsx</a></td><td>-</td></tr>
+<tr><td>UI-11.2b</td><td>Date filter and drill-down</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/pages/reports/Reports.jsx">Reports.jsx</a></td><td>-</td></tr>
+<tr><td>NAV-12.1</td><td>Lead-to-customer flow</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>FUN-07</td></tr>
+<tr><td>NAV-12.2</td><td>Quotation flow</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></td><td>FUN-01, FUN-02</td></tr>
+<tr><td>NAV-12.3</td><td>Service ticket flow</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/ServiceTicketController.java">ServiceTicketController.java</a></td><td>-</td></tr>
+<tr><td>NAV-12.4</td><td>Menu and sub-screens</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>-</td></tr>
+</table></div>
+<h3>13 Business rules</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>BR-1</td><td>Lead stages in order, overrides logged</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>-</td></tr>
+<tr><td>BR-2</td><td>Converted lead creates customer and opportunity</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>-</td></tr>
+<tr><td>BR-3</td><td>Discounts above the threshold need approval</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></td><td>FUN-01, FUN-08</td></tr>
+<tr><td>BR-4</td><td>SLA per ticket priority</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/support/controller/ServiceTicketController.java">ServiceTicketController.java</a></td><td>-</td></tr>
+<tr><td>BR-5</td><td>Commission from won deals</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/salesforce/controller/SalesForceController.java">SalesForceController.java</a></td><td>-</td></tr>
+<tr><td>BR-6</td><td>AI content reviewed before sending</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiDraftService.java">AiDraftService.java</a></td><td>-</td></tr>
+<tr><td>BR-7</td><td>Data scoped to the tenant</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/ScopeSpecifications.java">ScopeSpecifications.java</a></td><td>-</td></tr>
+<tr><td>BR-8</td><td>No permanent deletion of customers with history</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>Deals with commission are not protected (FUN-03)</td></tr>
+</table></div>
+<h3>14 Roles</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>ROLE-1</td><td>Tenant administrator: full access</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/user/controller/UserController.java">UserController.java</a></td><td>Cannot manage existing users (FUN-04)</td></tr>
+<tr><td>ROLE-2</td><td>Sales manager: team scope</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/DataScopeResolver.java">DataScopeResolver.java</a></td><td>Sees everything without a team (FUN-11)</td></tr>
+<tr><td>ROLE-3</td><td>Sales executive: own records</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>Can assign to others (FUN-12)</td></tr>
+<tr><td>ROLE-4</td><td>Marketing executive</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/campaign/controller/CampaignController.java">CampaignController.java</a></td><td>-</td></tr>
+<tr><td>ROLE-5</td><td>Service agent: assigned customers</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/DataScopeResolver.java">DataScopeResolver.java</a></td><td>Customer access is company-wide</td></tr>
+<tr><td>ROLE-6</td><td>Finance approver</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></td><td>-</td></tr>
+<tr><td>ROLE-7</td><td>Executive or owner: read-only</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/security/RoleExpressions.java">RoleExpressions.java</a></td><td>-</td></tr>
+</table></div>
+<h3>15-16 Validation and errors</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>VAL-1</td><td>Email format and duplicate flag</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/service/DuplicateCheckService.java">DuplicateCheckService.java</a></td><td>-</td></tr>
+<tr><td>VAL-2</td><td>Phone format</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/controller/CustomerController.java">CustomerController.java</a></td><td>-</td></tr>
+<tr><td>VAL-3</td><td>Company name required, duplicates checked</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/customer/service/DuplicateCheckService.java">DuplicateCheckService.java</a></td><td>-</td></tr>
+<tr><td>VAL-4</td><td>Positive quantity and price, discount 0 to 100</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/dto/request/QuotationLineItemReqDto.java">QuotationLineItemReqDto.java</a></td><td>Price 0 is accepted (FUN-14)</td></tr>
+<tr><td>VAL-5</td><td>Block sending above the discount threshold</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></td><td>On the send path only: see BR-3</td></tr>
+<tr><td>VAL-6</td><td>Document type and size limits</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/customer/CustomerDocumentIntegrationTest.java">CustomerDocumentIntegrationTest.java</a></td><td>-</td></tr>
+<tr><td>VAL-7</td><td>Stage order with logged overrides</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a></td><td>-</td></tr>
+<tr><td>VAL-8</td><td>Mandatory fields</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>-</td></tr>
+<tr><td>ERR-1</td><td>Readable messages</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/exception/GlobalExceptionHandler.java">GlobalExceptionHandler.java</a></td><td>-</td></tr>
+<tr><td>ERR-2</td><td>No internal details shown</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/communication/controller/CommunicationController.java">CommunicationController.java</a></td><td>Raw mail error text is stored and shown in the communication log</td></tr>
+<tr><td>ERR-3</td><td>Integration failures handled gracefully</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailService.java">MailService.java</a></td><td>A hang is not handled (PERF-01)</td></tr>
+<tr><td>ERR-4</td><td>Mobile shows offline status and queue</td><td class=PASS>PASS</td><td><a href="../../../mobile-v1/lib/ui/sync_screen.dart">sync_screen.dart</a></td><td>-</td></tr>
+<tr><td>ERR-5</td><td>Alert on critical errors</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/common/ops/OpsAlertServiceTest.java">OpsAlertServiceTest.java</a></td><td>-</td></tr>
+</table></div>
+<h3>17-18 Notifications and reports</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>NOT-1</td><td>Configurable events and channels</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/notification/settings/NotificationSettingsController.java">NotificationSettingsController.java</a></td><td>-</td></tr>
+<tr><td>NOT-2</td><td>Consent and opt-out respected</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/notification/NotificationsAndConsentIntegrationTest.java">NotificationsAndConsentIntegrationTest.java</a></td><td>-</td></tr>
+<tr><td>NOT-3</td><td>Delivery status logged</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/notification/controller/NotificationController.java">NotificationController.java</a></td><td>-</td></tr>
+<tr><td>REP-1</td><td>PDF and Excel export</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>REP-2</td><td>Scheduled reports by email</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/ReportScheduleController.java">ReportScheduleController.java</a></td><td>Delivery is subject to PERF-01</td></tr>
+<tr><td>REP-3</td><td>Report data limited by role</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+<tr><td>REP-4</td><td>Service and campaign reports</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/analytics/controller/AnalyticsController.java">AnalyticsController.java</a></td><td>-</td></tr>
+</table></div>
+<h3>19 Integrations</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>INT-1</td><td>Screens to connect each integration with own credentials</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/integration/controller/IntegrationKeyController.java">IntegrationKeyController.java</a></td><td>ERP keys only; other providers are set per server</td></tr>
+<tr><td>INT-2</td><td>Notify on authentication failure</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/integration/health/IntegrationHealthController.java">IntegrationHealthController.java</a></td><td>-</td></tr>
+<tr><td>INT-3</td><td>Log outbound calls</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/integration/calllog/IntegrationCallLog.java">IntegrationCallLog.java</a></td><td>-</td></tr>
+<tr><td>INT-4</td><td>ERP synchronisation</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/integration/service/ErpSyncService.java">ErpSyncService.java</a></td><td>DAT-02, PERF-05</td></tr>
+<tr><td>INT-5</td><td>Payment gateway</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/payment/controller/PaymentController.java">PaymentController.java</a></td><td>No payment was triggered</td></tr>
+<tr><td>INT-6</td><td>Cloud storage</td><td class=FAIL>FAIL</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/storage/LocalDocumentStorage.java">LocalDocumentStorage.java</a></td><td>Local disk only (DAT-01)</td></tr>
+</table></div>
+<h3>20 Security</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>SEC-20.1a</td><td>Password policy and MFA</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/auth/mfa/MfaController.java">MfaController.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.1b</td><td>RBAC on API and UI</td><td class=PASS>PASS</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>-</td></tr>
+<tr><td>SEC-20.1c</td><td>Tenant isolation</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/security/NfrSecurityReliabilityIntegrationTest.java">NfrSecurityReliabilityIntegrationTest.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.2a</td><td>Passwords hashed and salted</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/security/Security.java">Security.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.3a</td><td>Minimal data sent to AI providers</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/ai/AiRedactorTest.java">AiRedactorTest.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.3b</td><td>Exclude sensitive customers from AI</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/dataprotection/ApiPrivacyEditionsIntegrationTest.java">ApiPrivacyEditionsIntegrationTest.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.4a</td><td>Audit log of key actions</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/audit/AuditController.java">AuditController.java</a></td><td>-</td></tr>
+<tr><td>SEC-20.4b</td><td>Data export and deletion requests</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/dataprotection/DataRequestController.java">DataRequestController.java</a></td><td>-</td></tr>
+</table></div>
+<h3>21 Deployment</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>DEP-21a</td><td>Containerised or managed deployment</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/Dockerfile">Dockerfile</a></td><td>DEP-03, DEP-04</td></tr>
+<tr><td>DEP-21b</td><td>Separate environments</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../.github/workflows/auto-merge.yml">auto-merge.yml</a></td><td>Branch names suggest it; not confirmed</td></tr>
+<tr><td>DEP-21c</td><td>CI/CD builds, tests and deploys</td><td class=FAIL>FAIL</td><td><a href="../../../.github/workflows/auto-merge.yml">auto-merge.yml</a></td><td>DEP-02</td></tr>
+<tr><td>DEP-21d</td><td>Automated, tested backups</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/docker-compose.yml">docker-compose.yml</a></td><td>DAT-03</td></tr>
+<tr><td>DEP-21e</td><td>Published in both app stores</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../mobile-v1/android/app/build.gradle.kts">build.gradle.kts</a></td><td>Debug signing suggests not yet (DEP-05)</td></tr>
+</table></div>
+<h3>22 Testing</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>TST-22a</td><td>Unit tests</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/subscription/SubscriptionServiceTest.java">SubscriptionServiceTest.java</a></td><td>Backend and mobile only</td></tr>
+<tr><td>TST-22b</td><td>Integration tests</td><td class=PASS>PASS</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/SaasFlowIntegrationTest.java">SaasFlowIntegrationTest.java</a></td><td>Results in report 09</td></tr>
+<tr><td>TST-22c</td><td>End-to-end workflow tests</td><td class=FAIL>FAIL</td><td><a href="../../../frontend-v1/package.json">package.json</a></td><td>TST-01</td></tr>
+<tr><td>TST-22d</td><td>AI accuracy validation</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></td><td>Needs a labelled data set</td></tr>
+<tr><td>TST-22e</td><td>Performance tests</td><td class=PARTIAL>PARTIAL</td><td><a href="../../../backend-v1/src/test/java/com/company/crm/performance/ScalePerformanceTest.java">ScalePerformanceTest.java</a></td><td>One local scale test; no load test</td></tr>
+<tr><td>TST-22f</td><td>Security testing</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/common/security/Security.java">Security.java</a></td><td>No penetration test evidence</td></tr>
+<tr><td>TST-22g</td><td>Usability testing</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../frontend-v1/src/routes/AppRoutes.jsx">AppRoutes.jsx</a></td><td>No evidence</td></tr>
+<tr><td>TST-22h</td><td>Mobile testing on devices</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../mobile-v1/test/sync_test.dart">sync_test.dart</a></td><td>Automated tests only</td></tr>
+<tr><td>TST-22i</td><td>User acceptance testing</td><td class=NOT>NOT VERIFIED</td><td><a href="../../../backend-v1/src/main/java/com/company/crm/lead/controller/LeadController.java">LeadController.java</a></td><td>No evidence</td></tr>
+</table></div>
+<h3>23 Future enhancements</h3>
+<div class=t><table><tr><th>ID</th><th>Requirement</th><th>Status</th><th>Main evidence</th><th>Note</th></tr>
+<tr><td>FUT-1</td><td>Autonomous sales agent</td><td class=NOT>NOT APPLICABLE</td><td>-</td><td>Out of Phase 1 scope</td></tr>
+<tr><td>FUT-2</td><td>Voice CRM</td><td class=NOT>NOT APPLICABLE</td><td>-</td><td>Out of Phase 1 scope</td></tr>
+<tr><td>FUT-3</td><td>Predictive retention</td><td class=NOT>NOT APPLICABLE</td><td>-</td><td>Out of Phase 1 scope</td></tr>
+<tr><td>FUT-4</td><td>Industry marketplace</td><td class=NOT>NOT APPLICABLE</td><td>-</td><td>Out of Phase 1 scope</td></tr>
+</table></div></body></html>

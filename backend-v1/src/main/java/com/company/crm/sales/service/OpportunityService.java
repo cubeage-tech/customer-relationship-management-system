@@ -241,6 +241,13 @@ public class OpportunityService {
     public void deleteOpportunity(User currentUser, Long opportunityId) {
         Opportunity opportunity = findOpportunity(currentUser, opportunityId);
         assertAccess(currentUser, opportunity);
+        // FR-8.5: a won deal is a sale, and its commission belongs to the salesperson - neither may vanish with a delete.
+        if (PipelineStageService.WON.equals(opportunity.getStage())) {
+            throw ApiException.conflict("A won deal can't be deleted - it is part of the sales and commission records. If it was marked won by mistake, move it to the right stage instead");
+        }
+        if (commissionService.hasEntry(opportunityId)) {
+            throw ApiException.conflict("This deal has a commission record, so it can't be deleted. Mark it as lost instead");
+        }
         opportunityRepository.delete(opportunity);
         auditService.record(currentUser, AuditAction.OPPORTUNITY_DELETED, "opportunity", opportunityId, summary(opportunity));
     }
@@ -297,7 +304,8 @@ public class OpportunityService {
         opportunity.setOwner(lead.getOwner());
         opportunity.setCreatedBy(lead.getCreatedBy());
         opportunity.setStage(pipelineStageService.firstOpenStage(lead.getTenant().getId()));
-        opportunity.setDealValue(BigDecimal.ZERO);
+        // FR-2.6: the lead's budget is the first estimate of the deal.
+        opportunity.setDealValue(lead.getBudget() != null ? lead.getBudget() : BigDecimal.ZERO);
         return opportunityRepository.save(opportunity);
     }
 

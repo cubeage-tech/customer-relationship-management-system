@@ -19,4 +19,7 @@ public class LeadStageReqDto {
     /** BR-1/VAL-7: why the stages are skipped — kept in the audit trail with the override. */
     @Size(max = 500)
     private String overrideReason;
+
+    /** FR-2.6: convert although a customer that looks like the same company exists (the user confirmed it). */
+    private boolean confirmDuplicate = false;
 }

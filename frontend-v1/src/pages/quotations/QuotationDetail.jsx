@@ -9,7 +9,7 @@ import { usePermissions } from '../../core/hooks/usePermissions';
 import { PERMISSIONS } from '../../core/constants/permission.constant';
 import {
   QUOTATION_STATUS_LABELS,
-  QUOTATION_CUSTOMER_STATUS_OPTIONS,
+  quotationResponseOptions,
   DISCOUNT_APPROVAL_STATUS_LABELS,
   QUOTATION_STATUSES,
 } from '../../core/constants/app.constant';
@@ -190,13 +190,14 @@ const QuotationDetail = () => {
 
           {canEdit && quotation.status !== QUOTATION_STATUSES.DRAFT && (
             <select
+              key={quotation.status}
               onChange={handleCustomerStatus}
               defaultValue=""
               disabled={busy}
               className="border border-slate-300 rounded px-2 py-1 text-sm"
             >
               <option value="" disabled>Record customer response…</option>
-              {QUOTATION_CUSTOMER_STATUS_OPTIONS.map((option) => (
+              {quotationResponseOptions(quotation.status).map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>

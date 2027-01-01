@@ -15,8 +15,8 @@ import {
   LEAD_STAGES,
 } from '../../core/constants/app.constant';
 import RoutePath from '../../core/constants/routes.constant';
-import { listLeads, createLead, deleteLead, changeLeadStage } from '../../core/services/lead.service';
-import { askOverrideReason, isStageSkip } from '../../core/utils/stageOverride';
+import { listLeads, createLead, deleteLead } from '../../core/services/lead.service';
+import { moveLeadToStage } from '../../core/utils/leadStage';
 import DuplicateWarning from '../../components/common/DuplicateWarning';
 import { duplicateConfirmText, useDuplicateCheck } from '../../core/hooks/useDuplicateCheck';
 import { listUsers } from '../../core/services/user.service';
@@ -119,7 +119,7 @@ const Leads = () => {
 
   const handleChange = (e) => setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
 
-  const duplicates = useDuplicateCheck('lead', { companyName: form.companyName, email: form.contactEmail });
+  const duplicates = useDuplicateCheck('lead', { companyName: form.companyName, email: form.contactEmail, phone: form.contactPhone });
 
   const handleAddLead = async (e) => {
     e.preventDefault();
@@ -141,19 +141,9 @@ const Leads = () => {
   const handleStageChange = async (lead, nextStage) => {
     if (nextStage === lead.stage) return;
     try {
-      await changeLeadStage(lead.id, nextStage);
-      refresh();
+      if (await moveLeadToStage(lead.id, nextStage)) refresh();
     } catch (err) {
-      // A forward skip is refused by the backend (BR-1) — offer the logged override instead.
-      if (!isStageSkip(err)) {
-        setToast({ type: 'error', message: err.response?.data?.message || 'Could not move this lead.' });
-        return;
-      }
-      const reason = askOverrideReason();
-      if (reason !== null) {
-        changeLeadStage(lead.id, nextStage, true, reason).then(refresh)
-          .catch((retryErr) => setToast({ type: 'error', message: retryErr.response?.data?.message || 'Could not move this lead.' }));
-      }
+      setToast({ type: 'error', message: err.response?.data?.message || 'Could not move this lead.' });
     }
   };
 

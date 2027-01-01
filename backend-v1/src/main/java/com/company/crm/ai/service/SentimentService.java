@@ -6,6 +6,7 @@ import com.company.crm.ai.privacy.AiPrivacyService;
 import com.company.crm.ai.privacy.AiRedactor;
 import com.company.crm.common.enums.CommunicationChannel;
 import com.company.crm.common.enums.CommunicationDirection;
+import com.company.crm.common.exception.ApiException;
 import com.company.crm.communication.entity.Communication;
 import com.company.crm.communication.event.InboundMessageRecordedEvent;
 import com.company.crm.communication.repository.CommunicationRepo;
@@ -24,15 +25,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * FR-AI-6.1: classifies the sentiment of what customers write — emails, WhatsApp and SMS (chat)
  * messages, and the comment on their ticket feedback (their review) — as positive, neutral or
  * negative, with a score, the churn risk and the reason, and stores it on the message or ticket.
  * Messages are classified as they arrive when the tenant switched that on (or NOT-5 alerts are on),
- * in the background so the provider's webhook isn't held up; any one can be classified on request.
+ * in the background so the provider's webhook isn't held up (and tried again a little later when
+ * the AI is busy or unreachable); any one can be classified on request.
  * Only when message text may go to the AI (SEC-5), never for records excluded from AI (SEC-6), and
  * email addresses and phone numbers are removed first.
  */
@@ -46,6 +48,9 @@ public class SentimentService {
     private static final int MIN_LENGTH = 15;
     private static final int MAX_LENGTH = 4000;
     private static final int MAX_REASON = 300;
+    /** AI failures that pass: worth another try, unlike a missing key or a text the model refuses. */
+    private static final Set<String> TEMPORARY = Set.of("AI_RATE_LIMITED", "AI_TIMEOUT", "AI_UNAVAILABLE");
+    private static final long[] RETRY_AFTER_MS = {20_000, 90_000, 600_000};
 
     /** A normalised judgement: score within -1..1 (two decimals), known labels only. */
     public record Reading(String sentiment, double score, String churnRisk, String reason) {}
@@ -58,11 +63,14 @@ public class SentimentService {
     private final ServiceTicketRepository ticketRepository;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+    private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1, r -> {
         Thread t = new Thread(r, "ai-sentiment");
         t.setDaemon(true);
         return t;
     });
+
+    /** Waits before each further try; a field so a test needn't wait that long. */
+    long[] retryAfterMs = RETRY_AFTER_MS;
 
     public SentimentService(LlmGateway llm, AiPrivacyService privacy, AiAlertService alerts, ChurnRiskService churnRisk,
                             CommunicationRepo communicationRepo, ServiceTicketRepository ticketRepository, JdbcTemplate jdbc,
@@ -75,6 +83,7 @@ public class SentimentService {
         this.ticketRepository = ticketRepository;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
+        this.worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
 
     /** Judges a text; empty when the model declines. */
@@ -161,13 +170,22 @@ public class SentimentService {
     }
 
     private void background(String what, Runnable task) {
-        worker.execute(() -> {
+        attempt(what, task, 0, 0);
+    }
+
+    private void attempt(String what, Runnable task, int tries, long delayMs) {
+        worker.schedule(() -> {
             try {
                 task.run();
             } catch (RuntimeException e) {
+                if (e instanceof ApiException ai && TEMPORARY.contains(String.valueOf(ai.getErrorCode())) && tries < retryAfterMs.length) {
+                    log.info("Sentiment of {} will be tried again in {} s: {}", what, retryAfterMs[tries] / 1000, e.getMessage());
+                    attempt(what, task, tries + 1, retryAfterMs[tries]);
+                    return;
+                }
                 log.warn("Sentiment of {} could not be classified: {}", what, e.getMessage());
             }
-        });
+        }, delayMs, TimeUnit.MILLISECONDS);
     }
 
     @PreDestroy

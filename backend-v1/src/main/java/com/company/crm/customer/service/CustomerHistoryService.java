@@ -31,6 +31,11 @@ import static com.company.crm.common.enums.RoleType.*;
 public class CustomerHistoryService {
 
     private static final int MAX_EVENTS = 500;
+
+    /** FR-2.6: messages and meetings from before the conversion stay on the lead, and belong to this history too. */
+    private static final String OF_CUSTOMER_OR_ITS_LEAD =
+            " AND (customer_id = ? OR lead_id IN (SELECT id FROM leads WHERE converted_customer_id = ?))";
+
     private static final Set<RoleType> DEAL_ROLES = Set.of(ADMIN, SALES_MANAGER, SALES_EXECUTIVE, FINANCE_APPROVER, EXECUTIVE_OWNER);
     private static final Set<RoleType> TICKET_ROLES = Set.of(ADMIN, SALES_MANAGER, SERVICE_AGENT, EXECUTIVE_OWNER);
     private static final Set<RoleType> AUDIT_ROLES = Set.of(ADMIN, EXECUTIVE_OWNER);
@@ -53,6 +58,13 @@ public class CustomerHistoryService {
             jdbc.query("SELECT created_at FROM customers WHERE id = ? AND tenant_id = ?", rs -> {
                 events.add(new HistoryEvent(time(rs.getTimestamp(1)), "customer", "Customer added", null, "customer", customerId));
             }, customerId, tenantId);
+            // FR-AI-9.4: records merged into this one (their name is gone once the customer's data is erased)
+            jdbc.query("SELECT record_type, merged_data, moved, merged_at FROM record_merges WHERE tenant_id = ? AND customer_id = ?", rs -> {
+                String name = RecordMergeService.mergedName(rs.getString("merged_data"));
+                events.add(new HistoryEvent(time(rs.getTimestamp("merged_at")), "customer",
+                        ("contact".equals(rs.getString("record_type")) ? "Duplicate contact merged" : "Duplicate customer merged") + (name == null ? "" : ": " + name),
+                        rs.getString("moved"), "customer", customerId));
+            }, tenantId, customerId);
         }
         if (DEAL_ROLES.contains(role) && (all || types.contains("deal"))) {
             jdbc.query("SELECT id, product_service, deal_value, stage, loss_reason, created_at, stage_changed_at FROM opportunities"
@@ -102,21 +114,21 @@ public class CustomerHistoryService {
             }, tenantId, customerId);
         }
         if (all || types.contains("message")) {
-            jdbc.query("SELECT id, channel, direction, subject, call_outcome, occurred_at FROM communication_logs WHERE tenant_id = ? AND customer_id = ?"
-                    + " AND channel <> 'meeting' ORDER BY occurred_at DESC LIMIT ?", rs -> {
+            jdbc.query("SELECT id, channel, direction, subject, call_outcome, occurred_at FROM communication_logs WHERE tenant_id = ?"
+                    + OF_CUSTOMER_OR_ITS_LEAD + " AND channel <> 'meeting' ORDER BY occurred_at DESC LIMIT ?", rs -> {
                 String channel = rs.getString("channel");
                 String title = "call".equals(channel) ? ("inbound".equals(rs.getString("direction")) ? "Call received" : "Call made")
                         : label(channel) + ("inbound".equals(rs.getString("direction")) ? " received" : " sent");
                 String detail = rs.getString("subject") != null ? rs.getString("subject")
                         : rs.getString("call_outcome") != null ? rs.getString("call_outcome").replace('_', ' ') : null;
                 events.add(new HistoryEvent(time(rs.getTimestamp("occurred_at")), "message", title, detail, "communication", rs.getLong("id")));
-            }, tenantId, customerId, MAX_EVENTS);
+            }, tenantId, customerId, customerId, MAX_EVENTS);
         }
         if (all || types.contains("meeting")) {
-            jdbc.query("SELECT id, title, starts_at, status FROM meetings WHERE tenant_id = ? AND customer_id = ?", rs -> {
+            jdbc.query("SELECT id, title, starts_at, status FROM meetings WHERE tenant_id = ?" + OF_CUSTOMER_OR_ITS_LEAD, rs -> {
                 events.add(new HistoryEvent(time(rs.getTimestamp("starts_at")), "meeting",
                         "cancelled".equals(rs.getString("status")) ? "Meeting cancelled" : "Meeting", rs.getString("title"), "meeting", rs.getLong("id")));
-            }, tenantId, customerId);
+            }, tenantId, customerId, customerId);
         }
         if (all || types.contains("document")) {
             jdbc.query("SELECT id, file_name, created_at FROM customer_documents WHERE tenant_id = ? AND customer_id = ?", rs -> {
@@ -124,11 +136,12 @@ public class CustomerHistoryService {
             }, tenantId, customerId);
         }
         if (AUDIT_ROLES.contains(role) && (all || types.contains("change"))) {
-            jdbc.query("SELECT action, details, created_at FROM audit_events WHERE tenant_id = ? AND entity_type = 'customer' AND entity_id = ?"
-                    + " AND action <> 'CUSTOMER_CREATED' ORDER BY created_at DESC LIMIT ?", rs -> {
+            jdbc.query("SELECT action, details, created_at FROM audit_events WHERE tenant_id = ? AND entity_type = 'customer'"
+                    + " AND (entity_id = ? OR entity_id IN (SELECT merged_id FROM record_merges WHERE tenant_id = ? AND customer_id = ? AND record_type = 'customer'))"
+                    + " AND action NOT IN ('CUSTOMER_CREATED', 'CUSTOMERS_MERGED', 'CONTACTS_MERGED') ORDER BY created_at DESC LIMIT ?", rs -> {
                 events.add(new HistoryEvent(time(rs.getTimestamp("created_at")), "change", CHANGE_TITLES.getOrDefault(rs.getString("action"),
                         "Record changed"), rs.getString("details"), "customer", customerId));
-            }, tenantId, customerId, MAX_EVENTS);
+            }, tenantId, customerId, tenantId, customerId, MAX_EVENTS);
         }
         return events.stream()
                 .sorted(Comparator.comparing(HistoryEvent::at, Comparator.nullsLast(Comparator.reverseOrder())))

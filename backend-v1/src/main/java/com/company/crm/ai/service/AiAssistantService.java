@@ -28,13 +28,26 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.concurrent.DelegatingSecurityContextCallable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import static com.company.crm.common.enums.RoleType.*;
@@ -46,13 +59,21 @@ import static com.company.crm.common.enums.RoleType.*;
  * model never writes SQL or reaches data directly. The answer is the matching records (FR-AI-4.2,
  * each linked, plus a link to the full list), a plain-language summary and one recommended next
  * action (FR-AI-4.3). Earlier questions of the conversation give follow-ups their context.
+ *
+ * <p>NFR-7.1c: the whole answer has one time budget. The first AI call (which query) may use all of
+ * it; the second only words the result, so it gets what is left, and when it is late or fails the
+ * user still gets the records with a plain sentence written here. No database connection is held
+ * while waiting for the AI.
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AiAssistantService {
 
     private static final int MAX_ROWS = 20;
     private static final int MAX_HISTORY = 5;
+    /** Less than this left of the budget: don't start the wording call. */
+    private static final long MIN_WORDING_MS = 700;
     private static final Set<RoleType> LEAD_ROLES = Set.of(ADMIN, SALES_MANAGER, SALES_EXECUTIVE, MARKETING_EXECUTIVE, FINANCE_APPROVER, EXECUTIVE_OWNER);
     private static final Set<RoleType> DEAL_ROLES = Set.of(ADMIN, SALES_MANAGER, SALES_EXECUTIVE, FINANCE_APPROVER, EXECUTIVE_OWNER);
     private static final Set<RoleType> TICKET_ROLES = Set.of(ADMIN, SALES_MANAGER, SERVICE_AGENT, EXECUTIVE_OWNER);
@@ -66,7 +87,7 @@ public class AiAssistantService {
             - leads: leads, optionally by stage (new_lead, contacted, meeting, quotation, negotiation, converted), source or industry
             - hot_leads: leads by AI score — the hottest (High), warm (Medium) or cold (Low) ones
             - opportunities: deals, optionally by stage or a minimum deal value
-            - likely_deals: open deals most likely to be won, optionally closing within N days or above a value
+            - likely_deals: open deals most likely to be won, optionally closing in a period (this_month, ...), within N days or above a value
             - forecast: expected revenue for a period (this_month, next_month, this_quarter, next_quarter) vs target
             - follow_ups: leads whose follow-up is due or overdue (within N days ahead if asked)
             - meetings: my upcoming meetings, within N days if asked
@@ -80,7 +101,8 @@ public class AiAssistantService {
     public static final String WORDING_SYSTEM = """
             You answer a CRM user's question from the query result you are given. Be brief and specific: state
             what was found (use the count), mention notable items by name if useful, and suggest one practical
-            next step a salesperson or manager could take. Never invent records that are not in the result.""";
+            next step a salesperson or manager could take. Never invent records that are not in the result.
+            Amounts are Indian rupees: write Rs, never $. Use everyday words, not the query's or its fields' names.""";
 
     private final LlmGateway llm;
     private final AiPrivacyService privacy;
@@ -93,6 +115,17 @@ public class AiAssistantService {
     private final ForecastService forecastService;
     private final MeetingService meetingService;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
+
+    /** The budget for one answer (the same setting limits each single AI call). */
+    @Value("${app.ai.timeout-seconds:8}")
+    private long budgetSeconds;
+
+    private final ExecutorService aiCalls = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "ai-chat");
+        t.setDaemon(true);
+        return t;
+    });
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -108,14 +141,12 @@ public class AiAssistantService {
         }
     }
 
-    @Transactional
     public ChatRes ask(User user, String question) {
         return ask(user, question, List.of());
     }
 
-    // Not read-only: a forecast's first look at a new tenant's pipeline seeds its default stages.
-    @Transactional
     public ChatRes ask(User user, String question, List<String> history) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(budgetSeconds);
         privacy.requireEnabled(user); // SEC-6
         List<String> earlier = history == null ? List.of() : history.stream().filter(h -> h != null && !h.isBlank())
                 .map(String::trim).limit(MAX_HISTORY).toList();
@@ -124,9 +155,28 @@ public class AiAssistantService {
         ChatPlan plan = llm.structured(PLAN_SYSTEM, planPrompt, ChatPlan.class)
                 .orElse(new ChatPlan("unsupported", null, null, null, null, null, null, null, null, null));
         String intent = plan.intent() == null ? "unsupported" : plan.intent();
-        RoleType role = user.getRole().getName();
 
-        Result result = switch (intent) {
+        // Not read-only: a forecast's first look at a new tenant's pipeline seeds its default stages.
+        Result result = new TransactionTemplate(transactionManager).execute(tx -> withAiRows(query(user, intent, plan)));
+        if (result == null) {
+            return new ChatRes(question, "unsupported",
+                    "I can answer questions about inactive or top customers, leads and hot leads, deals and those likely to close, "
+                            + "the revenue forecast, due follow-ups, your meetings, service tickets and campaigns.",
+                    "Try e.g. \"Show customers who haven't purchased in 6 months\" or \"Which deals are likely to close this month?\".",
+                    0, List.of(), null);
+        }
+        if (result.rows() == null) { // no access to that kind of record
+            return new ChatRes(question, intent, result.summary(), "Ask your administrator if you need access.", 0, List.of(), null);
+        }
+
+        ChatWording wording = word(question, intent, result, deadline);
+        return new ChatRes(question, intent, wording.answer(), wording.recommendedAction(), result.count(), result.rows(), result.link());
+    }
+
+    /** The chosen query, run as the user; null for an unsupported question. */
+    private Result query(User user, String intent, ChatPlan plan) {
+        RoleType role = user.getRole().getName();
+        return switch (intent) {
             case "inactive_customers" -> inactiveCustomers(user, days(plan, 180));
             case "leads" -> allowed(role, LEAD_ROLES, "leads", () -> leads(user, plan));
             case "hot_leads" -> allowed(role, LEAD_ROLES, "leads", () -> hotLeads(user, plan));
@@ -140,22 +190,67 @@ public class AiAssistantService {
             case "campaigns" -> allowed(role, CAMPAIGN_ROLES, "campaigns", () -> campaigns(user));
             default -> null;
         };
-        if (result == null) {
-            return new ChatRes(question, "unsupported",
-                    "I can answer questions about inactive or top customers, leads and hot leads, deals and those likely to close, "
-                            + "the revenue forecast, due follow-ups, your meetings, service tickets and campaigns.",
-                    "Try e.g. \"Show customers who haven't purchased in 6 months\" or \"Which deals are likely to close this month?\".",
-                    0, List.of(), null);
-        }
-        if (result.rows() == null) { // no access to that kind of record
-            return new ChatRes(question, intent, result.summary(), "Ask your administrator if you need access.", 0, List.of(), null);
-        }
+    }
 
-        List<ChatRow> aiRows = result.aiRows() != null ? result.aiRows() : forAi(result.rows());
-        ChatWording wording = llm.structured(WORDING_SYSTEM, "Question: " + question + "\nQuery: " + intent
-                        + "\nResult: " + result.summary() + "\nMatches: " + result.count() + "\nItems: " + json(aiRows), ChatWording.class)
-                .orElse(new ChatWording("Found " + result.count() + " matching record(s).", null));
-        return new ChatRes(question, intent, wording.answer(), wording.recommendedAction(), result.count(), result.rows(), result.link());
+    private Result withAiRows(Result r) {
+        return r == null || r.rows() == null || r.aiRows() != null ? r : new Result(r.count(), r.rows(), r.summary(), r.link(), forAi(r.rows()));
+    }
+
+    /** The result in the model's words, or in ours when the model is late, busy or declines. */
+    private ChatWording word(String question, String intent, Result result, long deadline) {
+        long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+        if (leftMs < MIN_WORDING_MS) {
+            return plainWording(intent, result);
+        }
+        String prompt = "Question: " + question + "\nQuery: " + intent + "\nResult: " + result.summary() + "\nMatches: " + result.count()
+                + "\nItems: " + json(result.aiRows());
+        Map<String, String> logContext = MDC.getCopyOfContextMap();
+        Callable<Optional<ChatWording>> call = () -> {
+            if (logContext != null) {
+                MDC.setContextMap(logContext);
+            }
+            try {
+                return llm.structured(WORDING_SYSTEM, prompt, ChatWording.class);
+            } finally {
+                MDC.clear();
+            }
+        };
+        Future<Optional<ChatWording>> answer = aiCalls.submit(new DelegatingSecurityContextCallable<>(call));
+        try {
+            return answer.get(leftMs, TimeUnit.MILLISECONDS).filter(w -> w.answer() != null && !w.answer().isBlank())
+                    .orElseGet(() -> plainWording(intent, result));
+        } catch (TimeoutException e) {
+            answer.cancel(true);
+            log.info("Chat answer worded without the AI: it was not done within {} s", budgetSeconds);
+        } catch (ExecutionException e) {
+            log.info("Chat answer worded without the AI: {}", e.getCause().getMessage());
+        } catch (InterruptedException e) {
+            answer.cancel(true);
+            Thread.currentThread().interrupt();
+        }
+        return plainWording(intent, result);
+    }
+
+    static ChatWording plainWording(String intent, Result r) {
+        String answer = "forecast".equals(intent) ? r.summary().substring(0, 1).toUpperCase(Locale.ROOT) + r.summary().substring(1) + "."
+                : r.count() == 0 ? "Nothing found: " + r.summary() + "." : "Found " + r.count() + ": " + r.summary() + ".";
+        String next = r.count() == 0 ? null : switch (intent) {
+            case "inactive_customers" -> "Contact the ones at the top of the list and ask what they need next.";
+            case "leads", "hot_leads" -> "Start with the first leads in the list and set a follow-up for each.";
+            case "opportunities", "likely_deals", "forecast" -> "Check the next step and closing date of the largest deals.";
+            case "follow_ups" -> "Call the overdue ones first.";
+            case "meetings" -> "Open the next meeting and check its notes.";
+            case "tickets" -> "Look at the highest-priority open tickets first.";
+            case "top_customers" -> "Plan a review call with the top customers.";
+            case "campaigns" -> "Compare the leads each campaign brought in before planning the next one.";
+            default -> null;
+        };
+        return new ChatWording(answer, next);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        aiCalls.shutdownNow();
     }
 
     /** SEC-6: records excluded from AI are shown to the user but not named to the AI provider. */
@@ -217,18 +312,30 @@ public class AiAssistantService {
     private Result likelyDeals(User user, ChatPlan plan) {
         List<OpportunityResDto> deals = opportunityService.listOpportunities(user, null, null, null);
         Map<Long, OpportunityResDto> byId = deals.stream().collect(Collectors.toMap(OpportunityResDto::getId, o -> o));
-        LocalDate until = plan.days() != null && plan.days() > 0 ? LocalDate.now().plusDays(Math.min(plan.days(), 3650)) : null;
+        LocalDate[] period = plan.days() == null && plan.period() != null && PERIODS.contains(plan.period()) ? range(plan.period(), LocalDate.now()) : null;
+        LocalDate from = period != null ? period[0] : null;
+        LocalDate until = period != null ? period[1] : plan.days() != null && plan.days() > 0 ? LocalDate.now().plusDays(Math.min(plan.days(), 3650)) : null;
         List<DealProbability> likely = dealProbabilities.score(user.getTenant().getId(), deals).stream()
-                .filter(d -> until == null || (d.expectedClosingDate() != null && !d.expectedClosingDate().isAfter(until)))
+                .filter(d -> until == null || (d.expectedClosingDate() != null && !d.expectedClosingDate().isAfter(until)
+                        && (from == null || !d.expectedClosingDate().isBefore(from))))
                 .filter(d -> plan.minValue() == null || d.dealValue().compareTo(plan.minValue()) >= 0)
                 .sorted(Comparator.comparingDouble(DealProbability::probability).reversed())
                 .toList();
         List<DealProbability> shown = likely.stream().limit(MAX_ROWS).toList();
         List<ChatRow> rows = shown.stream().map(d -> new ChatRow(d.opportunityId(), "opportunity", d.customerName(), d.percent() + "% chance · "
                 + d.stage() + " · " + d.dealValue() + (d.expectedClosingDate() != null ? " · closing " + d.expectedClosingDate() : ""))).toList();
-        return new Result(likely.size(), rows, "open deals by chance to win" + filters(until != null ? "closing by " + until : null,
+        return new Result(likely.size(), rows, "open deals by chance to win" + filters(from != null ? "closing " + from + " to " + until : until != null ? "closing by " + until : null,
                 plan.minValue() != null ? "value ≥ " + plan.minValue() : null), "/opportunities",
                 maskDeals(rows, shown.stream().map(d -> byId.get(d.opportunityId())).toList()));
+    }
+
+    /** First and last day of this or the next calendar month or quarter. */
+    static LocalDate[] range(String period, LocalDate today) {
+        int months = period.endsWith("quarter") ? 3 : 1;
+        LocalDate start = today.withDayOfMonth(1);
+        start = months == 3 ? start.minusMonths((start.getMonthValue() - 1) % 3) : start;
+        start = period.startsWith("next") ? start.plusMonths(months) : start;
+        return new LocalDate[]{start, start.plusMonths(months).minusDays(1)};
     }
 
     /** FR-AI-2.1/2.3: the revenue forecast, with the deals behind it. */

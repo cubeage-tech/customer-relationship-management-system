@@ -562,6 +562,26 @@ class ApiService {
     return this.apipost(`${ServerUrl.AI}/duplicates/customers/dismiss`, { firstId, secondId });
   }
 
+  static findDuplicateContacts() {
+    return this.apiget(`${ServerUrl.AI}/duplicates/contacts`);
+  }
+
+  static dismissDuplicateContacts(firstId, secondId) {
+    return this.apipost(`${ServerUrl.AI}/duplicates/contacts/dismiss`, { firstId, secondId });
+  }
+
+  static getDataQuality() {
+    return this.apiget(`${ServerUrl.AI}/data-quality`);
+  }
+
+  static previewMerge(type, keepId, mergeId) {
+    return this.apiget(`${ServerUrl.AI}/duplicates/${type}/merge-preview`, { keepId, mergeId });
+  }
+
+  static mergeRecords(type, data) {
+    return this.apipost(`${ServerUrl.AI}/duplicates/${type}/merge`, data);
+  }
+
   static getSalesCoaching({ userId, from, to }) {
     return this.axiosInstance.post(`${ServerUrl.AI}/sales-coaching`, null, { params: { userId, from, to } }).then((res) => res.data?.data);
   }

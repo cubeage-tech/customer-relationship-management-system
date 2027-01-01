@@ -1,0 +1,194 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Performance audit</title><style>body{font:16px/1.55 system-ui,Segoe UI,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#1c2430;background:#fff}h1,h2,h3{line-height:1.25}h2{margin-top:2.2rem;border-bottom:1px solid #d5dbe3;padding-bottom:.3rem}h3{margin-top:1.8rem}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}th,td{border:1px solid #d5dbe3;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f1f4f8}a{color:#0b5cad}code{background:#f1f4f8;padding:.1em .3em;border-radius:3px}.CRITICAL,.FAIL{color:#a61b1b;font-weight:600}.HIGH{color:#a34a00;font-weight:600}.PARTIAL,.MEDIUM{color:#7a5a00;font-weight:600}.PASS{color:#1c6b36;font-weight:600}</style></head><body><h1>Performance audit</h1>
+<h2>The 30,000 ms timeout</h2>
+<p><strong>Finding:</strong> the message comes from the web app's own limit in <a href="../../../frontend-v1/src/core/services/interceptor.service.js#L143">interceptor.service.js:143</a>. It means that the server had not answered in 30 s, not that a host ended the request. Raising the limit would only make users wait longer.</p>
+<h3>Time limits along the request path</h3>
+<div class=t><table><tr><th>Step</th><th>Limit</th><th>Source</th></tr>
+<tr><td>Browser request</td><td><strong>30 s</strong></td><td>Repository</td></tr>
+<tr><td>Browser session refresh</td><td>15 s</td><td>Repository</td></tr>
+<tr><td>Mobile app request</td><td>20 s</td><td>Repository</td></tr>
+<tr><td>Vercel</td><td>Not in the path: the browser calls the backend directly</td><td>Repository</td></tr>
+<tr><td>Render wake-up on the free plan</td><td>About 60 s after 15 idle minutes</td><td>Render documentation; plan not verified</td></tr>
+<tr><td>Wait for a database connection</td><td>30 s by default</td><td>No setting in the repository</td></tr>
+<tr><td>Database query</td><td>None set</td><td>Repository</td></tr>
+<tr><td><strong>Sending email (SMTP)</strong></td><td><strong>None: waits without end</strong></td><td>Repository, reproduced</td></tr>
+<tr><td>Reading email (IMAP)</td><td>10 s to connect, 20 s to read</td><td>Repository</td></tr>
+<tr><td>Twilio and Firebase</td><td>5 s to connect, 10 s in total</td><td>Repository</td></tr>
+<tr><td>AI provider</td><td>8 s per call</td><td>Repository</td></tr>
+<tr><td>Razorpay</td><td>No explicit limit; up to 3 attempts. Library default not verified</td><td>Repository</td></tr>
+</table></div>
+<p>SMTP is the only one of these calls that was shown to have no time limit.</p>
+<h3>Reproduction</h3>
+<p>A small program outside the project used the same library versions and mail settings as the application, with a local server that accepts connections but never answers. No email was sent.</p>
+<div class=t><table><tr><th>Settings</th><th>Result</th></tr>
+<tr><td>As in the application</td><td>Still blocked at 40.0 s, when the test was stopped (two runs)</td></tr>
+<tr><td>With 5 s timeouts</td><td>Failed with a clear error after 5.3 s</td></tr>
+</table></div>
+<p>This proves the mechanism. It does not prove how often it happens in production.</p>
+<h3>Actions that wait for email</h3>
+<p>Sign-up, resend verification, add user, forgot password, send an email, send a quotation, schedule a meeting, ticket updates, and staff or customer notifications. If the timeout appears mainly on these actions, <a href="04_PERFORMANCE_AUDIT.html">PERF-01</a> is the cause.</p>
+<h3>How to confirm the cause in production</h3>
+<div class=t><table><tr><th>Observation</th><th>Likely cause</th></tr>
+<tr><td>Only actions that send email fail, but the data was saved</td><td><a href="04_PERFORMANCE_AUDIT.html">PERF-01</a></td></tr>
+<tr><td>The first request after a quiet period fails, then everything is fast</td><td>Render instance was asleep: <a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-01</a></td></tr>
+<tr><td>Many unrelated pages fail at the same moment</td><td>Connection pool is exhausted: <a href="04_PERFORMANCE_AUDIT.html">PERF-02</a></td></tr>
+<tr><td>One page gets slower as a customer's data grows</td><td><a href="04_PERFORMANCE_AUDIT.html">PERF-04</a>, <a href="04_PERFORMANCE_AUDIT.html">PERF-05</a></td></tr>
+<tr><td>Only AI pages are slow</td><td><a href="04_PERFORMANCE_AUDIT.html">PERF-07</a>, <a href="04_PERFORMANCE_AUDIT.html">PERF-12</a></td></tr>
+</table></div>
+<p>Two checks take minutes. In the Render log, look for "Connection is not available, request timed out". In the database, read <code>duration_ms</code> for provider <code>smtp</code> in table <code>integration_calls</code>. A missing entry for a known email attempt suggests that the call hung.</p>
+<h3>Is Redis, a queue or a separate worker needed?</h3>
+<p>Not on this evidence. The database already has a mail outbox and retry job. Using them before the first attempt, instead of after a failure, solves the confirmed problem. Reconsider when measurements after Phase 2 show a remaining limit.</p>
+<h2>Measured response times</h2>
+<p>These come from the project's own scale test: 50,000 leads and 30,000 customers and deals, on a developer laptop with little free memory. They include neither network time nor concurrent users.</p>
+<div class=t><table><tr><th>Request</th><th>Time (ms)</th><th>Target (ms)</th></tr>
+<tr><td>Leads, first page</td><td>87</td><td>2,000</td></tr>
+<tr><td>Leads, search</td><td>214</td><td>2,000</td></tr>
+<tr><td>Leads, stage and source</td><td>76</td><td>2,000</td></tr>
+<tr><td>Leads, narrow search without paging</td><td>264</td><td>2,000</td></tr>
+<tr><td>Leads, first page, sales executive</td><td>26</td><td>2,000</td></tr>
+<tr><td>Customers, search</td><td>117</td><td>2,000</td></tr>
+<tr><td>Customers, industry and status</td><td>52</td><td>2,000</td></tr>
+<tr><td>Deals, stage</td><td>85</td><td>2,000</td></tr>
+<tr><td>Deals, search</td><td>212</td><td>2,000</td></tr>
+<tr><td>AI: price recommendations, 20 products</td><td>313</td><td>2,000</td></tr>
+<tr><td>AI: segment recommendations</td><td>1,496</td><td>2,000</td></tr>
+<tr><td>AI: campaign prediction</td><td>1,027</td><td>2,000</td></tr>
+<tr><td>AI: offer recommendations</td><td>193</td><td>2,000</td></tr>
+<tr><td>AI: all lead scores</td><td><strong>3,795</strong>, over target</td><td>2,000</td></tr>
+<tr><td>AI: forecast</td><td><strong>4,589</strong>, over target</td><td>2,000</td></tr>
+<tr><td>AI: all deal probabilities</td><td><strong>9,247</strong>, over target</td><td>2,000</td></tr>
+</table></div>
+<h2>Findings</h2>
+<p>7 confirmed and 5 potential bottlenecks were found across all reports. "Confirmed" means that the code or a test shows the unbounded or growing cost. It does not mean that it was measured in production.</p>
+<h3>PERF-01: Email is sent on the request thread with no SMTP timeout, so a request can block forever</h3>
+<p><strong>CRITICAL</strong> · Confirmed bottleneck · Confidence: High · Effort: Low (timeouts), Medium (outbox-first) · Phase 1 · SRS FR-5.1, §7.4, §16</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/resources/application.properties#L74">application.properties:74</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailService.java#L188">MailService.java:188</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/EmailVerificationTokenService.java#L109">EmailVerificationTokenService.java:109</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java#L298">AuthService.java:298</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java#L171">CommunicationService.java:171</a>, <a href="../../../frontend-v1/src/core/services/interceptor.service.js#L143">interceptor.service.js:143</a></li>
+<li><strong>Current behaviour:</strong> Every email goes through MailService.deliver(), which calls mailSender.send() synchronously. No connection, read or write timeout is configured. The automatic outbox only takes over after send() has failed.</li>
+<li><strong>Root cause:</strong> JavaMail waits indefinitely by default. The afterCommit and @TransactionalEventListener hooks look asynchronous but still run on the caller's request thread.</li>
+<li><strong>Business impact:</strong> Sign-up, resend verification, forgot password, adding a user, sending an email, sending a quotation, scheduling a meeting and ticket updates can all end in the 30-second error, although the data was already saved. Users retry and create duplicates.</li>
+<li><strong>Technical impact:</strong> The browser gives up at 30,000 ms while the server thread, and usually a database connection, stays blocked.</li>
+<li><strong>Evidence and reproducibility:</strong> Reproduced locally: against a loopback server that accepts the connection but never answers, a send with the app's mail settings was still blocked when the 40 s probe ended. With 5 s timeouts the same send failed after 5.3 s.</li>
+<li><strong>Recommendation:</strong> 1) Set mail.smtp.connectiontimeout, timeout and writetimeout (for example 5 to 10 s). 2) Write each email to the existing mail outbox inside the business transaction and let a background worker send it, so no request waits for SMTP.</li>
+<li><strong>Expected benefit:</strong> Removes the unbounded wait. After step 2, response time no longer depends on the mail server.</li>
+</ul>
+<h3>PERF-02: Database connections are held while waiting for external services, with a default-sized pool</h3>
+<p><strong>HIGH</strong> · Confirmed bottleneck · Confidence: High (mechanism), Medium (frequency) · Effort: Medium · Phase 2 · SRS §7.1, §7.4</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java#L157">CommunicationService.java:157</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/payment/service/PaymentService.java#L64">PaymentService.java:64</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java#L118">AiAssistantService.java:118</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationLinkEmailer.java#L35">QuotationLinkEmailer.java:35</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailOutboxService.java#L55">MailOutboxService.java:55</a></li>
+<li><strong>Current behaviour:</strong> SMTP, Twilio, Razorpay and LLM calls run inside open @Transactional methods. There are no spring.datasource.hikari settings, so HikariCP's defaults apply: 10 connections and a 30 s wait for a free one.</li>
+<li><strong>Root cause:</strong> Transaction boundaries wrap network I/O. REQUIRES_NEW work, such as queueing a failed email, needs a second connection while the first is still held.</li>
+<li><strong>Business impact:</strong> A slow mail server or AI provider can make unrelated pages (lists, dashboards, login) time out for every tenant.</li>
+<li><strong>Technical impact:</strong> Ten slow external calls are enough to empty the pool. Everyone else then waits up to 30 s for a connection, which equals the browser limit and so appears as '30,000 ms exceeded'.</li>
+<li><strong>Evidence and reproducibility:</strong> By code inspection. Pool exhaustion was not load-tested.</li>
+<li><strong>Recommendation:</strong> Move external calls outside transactions: save, commit, call, then save the outcome. Set an explicit pool size that fits the database plan, a connection-timeout well below 30 s, and leak detection.</li>
+<li><strong>Expected benefit:</strong> Contains a third-party slowdown to the feature that uses it.</li>
+</ul>
+<h3>PERF-03: All scheduled jobs share one thread, so one stuck job stops all of them</h3>
+<p><strong>HIGH</strong> · Confirmed bottleneck · Confidence: High · Effort: Low · Phase 1 · SRS FR-2.5, FR-6.4, §7.4</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/scheduler/CampaignJobs.java#L25">CampaignJobs.java:25</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/communication/scheduler/OutboundRetryJob.java#L27">OutboundRetryJob.java:27</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/support/scheduler/TicketEscalationJob.java#L20">TicketEscalationJob.java:20</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/calllog/IntegrationCallLog.java#L100">IntegrationCallLog.java:100</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java#L50">CampaignDeliveryService.java:50</a></li>
+<li><strong>Current behaviour:</strong> No spring.task.scheduling.pool.size is set, so Spring's default single scheduler thread runs every job. The campaign job sends up to 200 messages one after another in one run.</li>
+<li><strong>Root cause:</strong> Default scheduler size combined with network I/O inside jobs.</li>
+<li><strong>Business impact:</strong> SLA escalations, follow-up and meeting reminders, email retries and scheduled reports can silently stop.</li>
+<li><strong>Technical impact:</strong> With PERF-01, one unanswered SMTP call blocks the only scheduler thread until the process restarts.</li>
+<li><strong>Evidence and reproducibility:</strong> By code and configuration inspection.</li>
+<li><strong>Recommendation:</strong> Set a scheduler pool of roughly 4 to 8 threads, give campaign sending its own executor, and alert when a job has not completed on time.</li>
+<li><strong>Expected benefit:</strong> Isolates failures and lets reminders and escalations run on time.</li>
+</ul>
+<h3>PERF-04: Screens load complete, unpaged data sets, and the Opportunities page repeats this every 10 seconds</h3>
+<p><strong>HIGH</strong> · Confirmed bottleneck · Confidence: High · Effort: Medium · Phase 2 · SRS §7.1</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx#L26">Opportunities.jsx:26</a>, <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx#L76">Opportunities.jsx:76</a>, <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx#L88">Opportunities.jsx:88</a>, <a href="../../../frontend-v1/src/pages/quotations/Quotations.jsx#L79">Quotations.jsx:79</a>, <a href="../../../frontend-v1/src/pages/service/ServiceTickets.jsx#L86">ServiceTickets.jsx:86</a>, <a href="../../../frontend-v1/src/pages/dashboard/AdminDashboard.jsx#L42">AdminDashboard.jsx:42</a></li>
+<li><strong>Current behaviour:</strong> Opportunities polls the full deal list plus the summary every 10 s per visible tab, and reloads every customer each time a filter or search letter changes. Quotations, Service Tickets, SLA Dashboard, Activities, Approvals and the Admin dashboard also fetch whole tables just to fill a dropdown or count rows.</li>
+<li><strong>Root cause:</strong> Paging is optional on the API, and these screens do not request it.</li>
+<li><strong>Business impact:</strong> Pages get slower as a customer's data grows, and one busy team multiplies the load for everyone.</li>
+<li><strong>Technical impact:</strong> Database rows, JSON size and browser memory grow linearly with tenant size, multiplied by open tabs and the polling rate.</li>
+<li><strong>Evidence and reproducibility:</strong> By code inspection. Real payload sizes and timings must be measured with production-like data.</li>
+<li><strong>Recommendation:</strong> Page every list. Replace full-table dropdowns with a search-as-you-type picker (RecordPicker already works this way, but should also request a single page). Use the summary endpoints for counts. Poll less often, or send 'changed since' requests.</li>
+<li><strong>Expected benefit:</strong> Response size becomes constant instead of proportional to tenant size.</li>
+</ul>
+<h3>PERF-05: Server lists are loaded completely and filtered in Java</h3>
+<p><strong>HIGH</strong> · Confirmed bottleneck · Confidence: High · Effort: Medium · Phase 2 · SRS §7.1, FR-4.1, FR-6.2</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L72">QuotationService.java:72</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java#L395">QuotationService.java:395</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/support/service/ServiceTicketService.java#L94">ServiceTicketService.java:94</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignService.java#L62">CampaignService.java:62</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/ProductService.java#L26">ProductService.java:26</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/service/ErpSyncService.java#L48">ErpSyncService.java:48</a></li>
+<li><strong>Current behaviour:</strong> Quotations (with line items), tickets for non-agents, campaigns, products and all ERP reads load every row of the tenant and then filter, sort and limit in memory. Quotations have no paged variant.</li>
+<li><strong>Root cause:</strong> Filtering was written with Java streams instead of database queries.</li>
+<li><strong>Business impact:</strong> Quotation and ticket screens slow down for the most active customers.</li>
+<li><strong>Technical impact:</strong> Memory and query time grow with table size. Several concurrent calls on a small instance risk long garbage-collection pauses or running out of memory.</li>
+<li><strong>Evidence and reproducibility:</strong> By code inspection. Not timed.</li>
+<li><strong>Recommendation:</strong> Use the Specification and Pageable pattern already used for leads and customers.</li>
+<li><strong>Expected benefit:</strong> Bounded queries and memory use.</li>
+</ul>
+<h3>PERF-06: Launching a campaign inserts one row per customer inside the web request</h3>
+<p><strong>HIGH</strong> · Potential bottleneck (needs profiling) · Confidence: Medium · Effort: Medium · Phase 2 · SRS FR-7.1</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java#L86">CampaignDeliveryService.java:86</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java#L103">CampaignDeliveryService.java:103</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignService.java#L140">CampaignService.java:140</a></li>
+<li><strong>Current behaviour:</strong> launch() loads every customer in the segment and saves recipients one by one in one transaction. IDENTITY ids prevent Hibernate from batching the inserts.</li>
+<li><strong>Root cause:</strong> Audience creation runs in the request instead of a background job.</li>
+<li><strong>Business impact:</strong> Launching to a large audience may show a 30 s error although the campaign did launch.</li>
+<li><strong>Technical impact:</strong> One database round trip per customer. The network latency between the API and the database decides the total time.</li>
+<li><strong>Evidence and reproducibility:</strong> Not measured. Needs a timed launch with a large segment.</li>
+<li><strong>Recommendation:</strong> Create recipients with one INSERT ... SELECT, or mark the campaign 'preparing' and build the audience in the background.</li>
+<li><strong>Expected benefit:</strong> Request time becomes independent of audience size.</li>
+</ul>
+<h3>PERF-07: AI requests can exceed the 8-second target because calls are chained</h3>
+<p><strong>MEDIUM</strong> · External service latency · Confidence: High (limit), Low (typical latency) · Effort: Medium · Phase 3 · SRS §7.1, FR-AI-4.1</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java#L124">AiAssistantService.java:124</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java#L155">AiAssistantService.java:155</a>, <a href="../../../backend-v1/src/main/resources/application.properties#L106">application.properties:106</a></li>
+<li><strong>Current behaviour:</strong> The chat assistant makes two consecutive LLM calls, each limited to 8 s, inside a database transaction.</li>
+<li><strong>Root cause:</strong> The time limit applies per call, not per request.</li>
+<li><strong>Business impact:</strong> The assistant can take about twice the SRS target.</li>
+<li><strong>Technical impact:</strong> Worst case is about 16 s plus database time, with a connection held throughout.</li>
+<li><strong>Evidence and reproducibility:</strong> From the configured limits. Live latency was not measured.</li>
+<li><strong>Recommendation:</strong> Give the whole request one 8 s budget, build the wording from a template when time is short, and release the connection during the calls.</li>
+<li><strong>Expected benefit:</strong> Meets the SRS response target.</li>
+</ul>
+<h3>PERF-09: Search boxes send a request per keystroke, and old responses can overwrite new ones</h3>
+<p><strong>MEDIUM</strong> · Confirmed bottleneck · Confidence: High · Effort: Low · Phase 2 · SRS §7.1</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../frontend-v1/src/pages/leads/Leads.jsx#L105">Leads.jsx:105</a>, <a href="../../../frontend-v1/src/pages/customers/Customers.jsx#L64">Customers.jsx:64</a>, <a href="../../../frontend-v1/src/pages/quotations/Quotations.jsx#L75">Quotations.jsx:75</a>, <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx#L91">Opportunities.jsx:91</a></li>
+<li><strong>Current behaviour:</strong> The main lists refetch whenever the search text changes, without debouncing or cancelling the previous request. A useDebouncedValue hook exists but only the agent ticket queue uses it.</li>
+<li><strong>Root cause:</strong> Data is fetched in useEffect instead of through React Query, which is installed.</li>
+<li><strong>Business impact:</strong> Extra load, and occasionally results for an earlier search.</li>
+<li><strong>Technical impact:</strong> Several concurrent scans per search (see PERF-08), and the last response to arrive wins, not the last request.</li>
+<li><strong>Evidence and reproducibility:</strong> By code inspection.</li>
+<li><strong>Recommendation:</strong> Use the existing debounce hook and React Query with cancellation on these pages.</li>
+<li><strong>Expected benefit:</strong> Fewer requests and correct results.</li>
+</ul>
+<h3>PERF-11: There is no request timing or health data to locate slow endpoints</h3>
+<p><strong>MEDIUM</strong> · Configuration issue · Confidence: High · Effort: Low · Phase 1 · SRS §16, §7.5</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/pom.xml#L31">pom.xml:31</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/calllog/IntegrationCallLog.java#L114">IntegrationCallLog.java:114</a></li>
+<li><strong>Current behaviour:</strong> Actuator, Micrometer and slow-query logging are absent. Outbound calls are logged with their duration in integration_calls, but only once they finish, so a hung call never appears.</li>
+<li><strong>Root cause:</strong> Observability was not part of the build.</li>
+<li><strong>Business impact:</strong> Timeouts can only be investigated by guesswork.</li>
+<li><strong>Technical impact:</strong> Server time, database wait and network time cannot be separated.</li>
+<li><strong>Evidence and reproducibility:</strong> By inspection.</li>
+<li><strong>Recommendation:</strong> Add Actuator health and metrics (secured), log each request's duration with its request ID, and set log_min_duration_statement.</li>
+<li><strong>Expected benefit:</strong> Every later fix can be measured.</li>
+</ul>
+<h3>PERF-12: Three statistical AI endpoints exceeded the 2-second target in the large-data test</h3>
+<p><strong>MEDIUM</strong> · Confirmed bottleneck · Confidence: Medium · Effort: Medium · Phase 2 · SRS §7.1, FR-AI-1.1, FR-AI-2.1, FR-AI-2.2</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L141">AiController.java:141</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L190">AiController.java:190</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java#L180">AiController.java:180</a>, <a href="../../../backend-v1/src/test/java/com/company/crm/performance/ScalePerformanceTest.java#L31">ScalePerformanceTest.java:31</a></li>
+<li><strong>Current behaviour:</strong> With 50,000 leads and 30,000 deals, one local run took 9,247 ms for all deal probabilities, 4,589 ms for the forecast and 3,795 ms for all lead scores. The other statistical calls took 193 to 1,496 ms.</li>
+<li><strong>Root cause:</strong> These endpoints score every open record and return the complete list in one response.</li>
+<li><strong>Business impact:</strong> Large customers will find the AI insight screens slow.</li>
+<li><strong>Technical impact:</strong> The project's own performance test fails on this. Two simultaneous calls would hold connections and memory for the same time.</li>
+<li><strong>Evidence and reproducibility:</strong> Measured on a developer laptop with little free memory while other programs ran, so absolute values are pessimistic. Production was not measured.</li>
+<li><strong>Recommendation:</strong> Page these lists, store calculated scores (lead scores are already refreshed in the background), and calculate the forecast with SQL aggregates.</li>
+<li><strong>Expected benefit:</strong> Meets the SRS target at scale.</li>
+</ul>
+<h3>PERF-10: Background refreshes do unnecessary work</h3>
+<p><strong>LOW</strong> · Potential bottleneck (needs profiling) · Confidence: High · Effort: Low · Phase 4 · SRS §7.1</p>
+<ul>
+<li><strong>Where:</strong> <a href="../../../frontend-v1/src/components/notification/NotificationBell.jsx#L49">NotificationBell.jsx:49</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/scheduler/ChurnRiskRefreshJob.java#L24">ChurnRiskRefreshJob.java:24</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/scheduler/LeadScoreRefreshJob.java#L24">LeadScoreRefreshJob.java:24</a></li>
+<li><strong>Current behaviour:</strong> The notification bell polls every 60 s even in hidden tabs. Churn risk and lead scores for all tenants are recalculated 2 minutes and 1 minute after every start, then every 6 h and 30 min.</li>
+<li><strong>Root cause:</strong> No visibility check, and full recalculation instead of changed records only.</li>
+<li><strong>Business impact:</strong> Minor cost and load.</li>
+<li><strong>Technical impact:</strong> Every restart or wake-up triggers a full recalculation just when the service is coldest.</li>
+<li><strong>Evidence and reproducibility:</strong> Seen in the test log: a refresh covered 26,131 test customers.</li>
+<li><strong>Recommendation:</strong> Pause polling in hidden tabs and recalculate only records that changed.</li>
+<li><strong>Expected benefit:</strong> Less idle load.</li>
+</ul>
+<p>See also <a href="06_DATABASE_AUDIT.md">PERF-08</a>, <a href="06_DATABASE_AUDIT.md">DB-01</a> and <a href="06_DATABASE_AUDIT.md">DB-02</a> in the database report, and the deployment findings in <a href="05_VERCEL_RENDER_ANALYSIS.md">report 05</a>.</p></body></html>

@@ -9,8 +9,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * API-G11: the language model the CRM uses — AI_PROVIDER picks it (anthropic | xai). "auto" (the
- * default) uses Anthropic when ANTHROPIC_API_KEY is set, else xAI Grok when XAI_API_KEY is set.
+ * API-G11: the language model the CRM uses — AI_PROVIDER picks it (anthropic | xai | groq). "auto"
+ * (the default) uses Anthropic when ANTHROPIC_API_KEY is set, else xAI Grok when XAI_API_KEY is
+ * set, else Groq when GROQ_API_KEY is set.
  */
 @Component
 public class LlmRouter implements LlmGateway {
@@ -41,6 +42,11 @@ public class LlmRouter implements LlmGateway {
     @Override
     public String provider() {
         return active().map(LlmProvider::key).orElse("none");
+    }
+
+    @Override
+    public int maxPromptChars() {
+        return active().map(LlmProvider::maxPromptChars).orElse(0);
     }
 
     @Override

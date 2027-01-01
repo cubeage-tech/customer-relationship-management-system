@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -50,6 +51,16 @@ public class QuotationService {
 
     /** FR-4.5: sent and awaiting the customer's answer — these can be viewed or expire. */
     private static final Set<QuotationStatus> OPEN_FOR_RESPONSE = Set.of(QuotationStatus.PENDING, QuotationStatus.VIEWED);
+
+    /** FR-4.5: the responses staff may record, by current status. A draft was never sent, so it has none. */
+    private static final Map<QuotationStatus, Set<QuotationStatus>> RECORDABLE = Map.of(
+            QuotationStatus.DRAFT, Set.of(),
+            QuotationStatus.PENDING, Set.of(QuotationStatus.VIEWED, QuotationStatus.APPROVED, QuotationStatus.REJECTED, QuotationStatus.EXPIRED),
+            QuotationStatus.VIEWED, Set.of(QuotationStatus.APPROVED, QuotationStatus.REJECTED, QuotationStatus.EXPIRED),
+            QuotationStatus.EXPIRED, Set.of(QuotationStatus.APPROVED, QuotationStatus.REJECTED), // an answer recorded late
+            QuotationStatus.APPROVED, Set.of(QuotationStatus.REJECTED), // FR-1.3: the approval is withdrawn
+            QuotationStatus.REJECTED, Set.of(QuotationStatus.APPROVED));
+
     private static final SecureRandom TOKEN_RANDOM = new SecureRandom();
 
     private final QuotationRepository quotationRepository;
@@ -63,6 +74,7 @@ public class QuotationService {
     private final QuotationMapper quotationMapper;
     private final QuotationPdf quotationPdf;
     private final ApplicationEventPublisher eventPublisher;
+    private final DiscountApprovers discountApprovers;
 
 
     // open-in-view is disabled (see application.properties) — the mapper walks lazy
@@ -110,10 +122,22 @@ public class QuotationService {
         return quotationMapper.toDto(created);
     }
 
+    /**
+     * FR-4.1/4.5: an approved quotation is what the customer agreed to, so it can't change. Editing any
+     * other sent quotation makes it a draft again: the customer has to receive, and answer, the new version.
+     */
     @Transactional
     public QuotationResDto updateQuotation(User currentUser, Long quotationId, QuotationReqDto dto) {
-        Quotation quotation = findQuotation(currentUser, quotationId);
+        Quotation quotation = lockQuotation(currentUser, quotationId);
         assertAccess(currentUser, quotation);
+        if (quotation.getStatus() == QuotationStatus.APPROVED) {
+            throw ApiException.conflict("The customer has approved this quotation, so it can no longer be changed. Create a new quotation instead");
+        }
+        if (quotation.getStatus() != QuotationStatus.DRAFT) {
+            quotation.setStatus(QuotationStatus.DRAFT);
+            quotation.setViewedAt(null);
+            clearCustomerAnswer(quotation);
+        }
         quotation.setCustomer(resolveCustomer(currentUser, dto.getCustomerId()));
         DiscountApprovalStatus before = quotation.getDiscountApprovalStatus();
         applyFields(currentUser, quotation, dto);
@@ -142,11 +166,13 @@ public class QuotationService {
     /** FR-4.3/BR-3 acceptance criterion: sending is blocked until a pending discount is approved. */
     @Transactional
     public QuotationResDto send(User currentUser, Long quotationId) {
-        Quotation quotation = findQuotation(currentUser, quotationId);
+        Quotation quotation = lockQuotation(currentUser, quotationId);
         assertAccess(currentUser, quotation);
 
-        if (quotation.getDiscountApprovalStatus() == DiscountApprovalStatus.PENDING
-                || quotation.getDiscountApprovalStatus() == DiscountApprovalStatus.REJECTED) {
+        if (quotation.getStatus() == QuotationStatus.APPROVED) {
+            throw ApiException.conflict("The customer has already approved this quotation");
+        }
+        if (!discountCleared(quotation)) {
             throw ApiException.badRequest("This quotation's discount needs approval before it can be sent");
         }
 
@@ -156,6 +182,7 @@ public class QuotationService {
         }
 
         quotation.setStatus(QuotationStatus.PENDING);
+        clearCustomerAnswer(quotation);
         quotation.setSentAt(LocalDateTime.now());
         if (quotation.getViewToken() == null) {
             quotation.setViewToken(newViewToken());
@@ -193,6 +220,9 @@ public class QuotationService {
         if (!OPEN_FOR_RESPONSE.contains(quotation.getStatus())) {
             throw ApiException.conflict("This quotation can no longer be answered (it is " + quotation.getStatus().getDbValue() + ")");
         }
+        if (accept && !discountCleared(quotation)) {
+            throw ApiException.conflict("This quotation is being updated. Please contact us for the new version");
+        }
         QuotationStatus target = accept ? QuotationStatus.APPROVED : QuotationStatus.REJECTED;
         quotation.setStatus(target);
         quotation.setCustomerApprovedAt(accept ? LocalDateTime.now() : null);
@@ -226,8 +256,12 @@ public class QuotationService {
     }
 
     private Quotation openViewLink(String token, boolean byCustomer) {
-        Quotation quotation = (token == null || token.isBlank() ? Optional.<Quotation>empty() : quotationRepository.findByViewToken(token))
+        Quotation quotation = (token == null || token.isBlank() ? Optional.<Quotation>empty() : quotationRepository.findByViewTokenForUpdate(token))
                 .orElseThrow(() -> ApiException.notFound("This quotation link is not valid"));
+        if (quotation.getStatus() == QuotationStatus.DRAFT) {
+            // Edited after it was sent: the customer sees the new version once it is sent.
+            throw ApiException.conflict("This quotation is being updated. You will receive the new version by email");
+        }
         if (OPEN_FOR_RESPONSE.contains(quotation.getStatus())
                 && quotation.getValidUntil() != null && quotation.getValidUntil().isBefore(LocalDate.now())) {
             quotation.setStatus(QuotationStatus.EXPIRED);
@@ -247,16 +281,28 @@ public class QuotationService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    /** FR-4.5: recorded on the customer's behalf by internal staff (approve/reject from the customer's reply). */
+    /**
+     * FR-4.5: recorded on the customer's behalf by internal staff (approve/reject from the customer's
+     * reply). Only for a sent quotation, and BR-3: never approved while its discount isn't.
+     */
     @Transactional
     public QuotationResDto recordCustomerStatus(User currentUser, Long quotationId, QuotationCustomerStatusReqDto dto) {
-        Quotation quotation = findQuotation(currentUser, quotationId);
+        Quotation quotation = lockQuotation(currentUser, quotationId);
         assertAccess(currentUser, quotation);
 
         QuotationStatus target = parseStatus(dto.getStatus());
         QuotationStatus before = quotation.getStatus();
-        if (target == QuotationStatus.DRAFT) {
-            throw ApiException.badRequest("A quotation cannot be reset to draft this way");
+        if (target == QuotationStatus.DRAFT || target == QuotationStatus.PENDING) {
+            throw ApiException.badRequest("\"" + target.getDbValue() + "\" is not a customer response");
+        }
+        if (before == QuotationStatus.DRAFT) {
+            throw ApiException.conflict("Send this quotation to the customer before recording their response");
+        }
+        if (!RECORDABLE.get(before).contains(target)) {
+            throw ApiException.conflict("A quotation that is " + before.getDbValue() + " cannot be set to " + target.getDbValue());
+        }
+        if (target == QuotationStatus.APPROVED && !discountCleared(quotation)) {
+            throw ApiException.conflict("This quotation's discount needs approval before the quotation can be approved");
         }
         // FR-1.3: keep the first approval time; clear it if the approval is withdrawn.
         if (target == QuotationStatus.APPROVED && quotation.getCustomerApprovedAt() == null) {
@@ -270,22 +316,30 @@ public class QuotationService {
         return quotationMapper.toDto(quotationRepository.save(quotation));
     }
 
+    /** BR-3: approved by someone within whose scope the quotation is, and not by its owner or author. */
     @Transactional
     public QuotationResDto approveDiscount(User currentUser, Long quotationId) {
-        Quotation quotation = findQuotation(currentUser, quotationId);
+        Quotation quotation = lockQuotation(currentUser, quotationId);
+        assertAccess(currentUser, quotation);
         if (quotation.getDiscountApprovalStatus() != DiscountApprovalStatus.PENDING) {
             throw ApiException.badRequest("This quotation has no discount awaiting approval");
+        }
+        boolean own = DiscountApprovers.isOwn(currentUser, quotation);
+        if (own && someoneElseCanApprove(quotation)) {
+            throw ApiException.forbidden("You cannot approve the discount on your own quotation. Another approver has to do it");
         }
         quotation.setDiscountApprovalStatus(DiscountApprovalStatus.APPROVED);
         quotation.setDiscountReviewNote(null);
         auditService.record(currentUser, AuditAction.DISCOUNT_APPROVED, AUDIT_ENTITY, quotation.getId(),
-                "number=" + quotation.getQuotationNumber() + ", maxDiscount=" + quotation.getMaxDiscountPercent() + "%");
+                "number=" + quotation.getQuotationNumber() + ", maxDiscount=" + quotation.getMaxDiscountPercent() + "%"
+                        + (own ? ", own quotation (no other approver)" : ""));
         return quotationMapper.toDto(quotationRepository.save(quotation));
     }
 
     @Transactional
     public QuotationResDto rejectDiscount(User currentUser, Long quotationId, String reason) {
-        Quotation quotation = findQuotation(currentUser, quotationId);
+        Quotation quotation = lockQuotation(currentUser, quotationId);
+        assertAccess(currentUser, quotation);
         if (quotation.getDiscountApprovalStatus() != DiscountApprovalStatus.PENDING) {
             throw ApiException.badRequest("This quotation has no discount awaiting approval");
         }
@@ -352,9 +406,30 @@ public class QuotationService {
         return owner;
     }
 
+    /** FR-4.1: one after the tenant's highest number; a second quotation created at the same moment waits its turn. */
     private String nextQuotationNumber(User currentUser) {
-        long sequence = quotationRepository.countByTenantId(requireTenantId(currentUser)) + 1;
-        return "QTN-" + String.format("%06d", sequence);
+        Long tenantId = requireTenantId(currentUser);
+        quotationRepository.lockNumbering(tenantId);
+        return "QTN-" + String.format("%06d", quotationRepository.lastNumber(tenantId) + 1);
+    }
+
+    /** BR-3: the discount needs no approval, or has it. */
+    private static boolean discountCleared(Quotation quotation) {
+        return quotation.getDiscountApprovalStatus() == DiscountApprovalStatus.NOT_REQUIRED
+                || quotation.getDiscountApprovalStatus() == DiscountApprovalStatus.APPROVED;
+    }
+
+    /** A company whose only approver wrote the quotation would otherwise never get it approved. */
+    private boolean someoneElseCanApprove(Quotation quotation) {
+        Long ownerId = quotation.getOwner() != null ? quotation.getOwner().getId() : null;
+        return discountApprovers.of(quotation.getTenant().getId()).stream()
+                .anyMatch(u -> !DiscountApprovers.isOwn(u, quotation) && dataScopeResolver.resolve(u).allows(ownerId));
+    }
+
+    private static void clearCustomerAnswer(Quotation quotation) {
+        quotation.setCustomerApprovedAt(null);
+        quotation.setCustomerRespondedAt(null);
+        quotation.setCustomerResponseComment(null);
     }
 
     private QuotationStatus parseStatus(String rawStatus) {
@@ -371,6 +446,12 @@ public class QuotationService {
         Quotation quotation = findQuotation(currentUser, quotationId);
         assertAccess(currentUser, quotation);
         return quotation;
+    }
+
+    /** As {@link #findQuotation}, locked for a change. */
+    private Quotation lockQuotation(User currentUser, Long quotationId) {
+        return quotationRepository.findForUpdate(quotationId, requireTenantId(currentUser))
+                .orElseThrow(() -> ApiException.notFound("Quotation not found"));
     }
 
     private Quotation findQuotation(User currentUser, Long quotationId) {
