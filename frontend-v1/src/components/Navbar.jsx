@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import RoutePath from "../core/constants/routes.constant";
 
 const navLinks = [
@@ -11,13 +11,23 @@ const navLinks = [
 
 const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  const isMarketingPage = [RoutePath.HOME, RoutePath.ABOUT, RoutePath.PLANS, RoutePath.CONTACT].includes(pathname);
 
   return (
-    <nav className="bg-surface border-b border-border shadow-soft">
-      <div className="max-w-7xl mx-auto flex items-center justify-between px-6 py-3">
+    <nav
+      aria-label="Main navigation"
+      className={`${isMarketingPage ? "public-site-chrome sticky top-0 z-40 bg-surface/95 backdrop-blur-sm" : "bg-surface"} border-b border-border shadow-soft`}
+    >
+      <div className={`mx-auto flex w-full max-w-7xl items-center justify-between ${isMarketingPage ? "gap-3 px-4 py-3 sm:px-6" : "px-6 py-3"}`}>
         {/* Logo */}
-        <Link to={RoutePath.HOME} className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full gradient-primary flex items-center justify-center shadow-glow">
+        <Link
+          to={RoutePath.HOME}
+          className={isMarketingPage
+            ? "flex shrink-0 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            : "flex items-center gap-3"}
+        >
+          <div className="flex size-10 items-center justify-center rounded-full gradient-primary shadow-glow">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" 
             stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" 
             className="lucide lucide-sparkles h-5 w-5 text-primary-foreground" aria-hidden="true"
@@ -31,14 +41,14 @@ const Navbar = () => {
         </Link>
 
         {/* Desktop Nav Links */}
-        <div className="hidden md:flex items-center gap-1">
+        <div className={`hidden items-center gap-1 ${isMarketingPage ? "lg:flex" : "md:flex"}`}>
           {navLinks.map(({ label, to }) => (
             <NavLink
               key={to}
               to={to}
               end
               className={({ isActive }) =>
-                `px-4 py-2 rounded-full text-sm transition-colors duration-200 ${
+                `${isMarketingPage ? "public-nav-link px-3 py-2 lg:px-3 xl:px-4" : "px-4 py-2"} rounded-full text-sm transition-colors duration-200 ${
                   isActive
                     ? "bg-secondary text-secondary-foreground font-medium"
                     : "text-muted-foreground hover:bg-secondary hover:text-secondary-foreground"
@@ -51,16 +61,16 @@ const Navbar = () => {
         </div>
 
         {/* Desktop CTA Buttons */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className={`hidden items-center gap-2 ${isMarketingPage ? "lg:flex xl:gap-3" : "md:flex md:gap-3"}`}>
           <Link
             to={RoutePath.LOGIN}
-            className="px-5 py-2 rounded-full text-sm font-medium border border-border text-foreground hover:bg-secondary transition-colors duration-200"
+            className={`${isMarketingPage ? "px-4" : "px-5"} rounded-full border border-border py-2 text-sm font-medium text-foreground transition-colors duration-200 hover:bg-secondary xl:px-5`}
           >
             Login
           </Link>
           <Link
             to={RoutePath.SIGNUP}
-            className="px-5 py-2 rounded-full text-sm font-medium gradient-primary text-primary-foreground hover:opacity-90 transition-opacity duration-200"
+            className={`${isMarketingPage ? "px-4" : "px-5"} rounded-full py-2 text-sm font-medium gradient-primary text-primary-foreground transition-opacity duration-200 hover:opacity-90 xl:px-5`}
           >
             Start free trial
           </Link>
@@ -68,19 +78,76 @@ const Navbar = () => {
 
         {/* Hamburger Button */}
         <button
-          className="md:hidden flex flex-col justify-center items-center w-9 h-9 gap-1.5"
+          type="button"
+          className={`flex flex-col items-center justify-center gap-1.5 ${isMarketingPage
+            ? "size-10 shrink-0 rounded-lg text-foreground transition-colors duration-200 hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+            : "h-9 w-9 transition-colors duration-300 md:hidden"}`}
           onClick={() => setMenuOpen((prev) => !prev)}
-          aria-label="Toggle menu"
+          aria-expanded={menuOpen}
+          aria-controls={isMarketingPage ? "marketing-mobile-menu" : undefined}
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
         >
-          <span className={`block h-0.5 w-6 bg-foreground transition-transform duration-300 ${menuOpen ? "rotate-45 translate-y-2" : ""}`} />
-          <span className={`block h-0.5 w-6 bg-foreground transition-opacity duration-300 ${menuOpen ? "opacity-0" : ""}`} />
-          <span className={`block h-0.5 w-6 bg-foreground transition-transform duration-300 ${menuOpen ? "-rotate-45 -translate-y-2" : ""}`} />
+          <span className={`block h-0.5 w-6 bg-foreground transition-transform ${isMarketingPage ? "duration-200" : "duration-300"} ${menuOpen ? "translate-y-2 rotate-45" : ""}`} />
+          <span className={`block h-0.5 w-6 bg-foreground transition-opacity ${isMarketingPage ? "duration-200" : "duration-300"} ${menuOpen ? "opacity-0" : ""}`} />
+          <span className={`block h-0.5 w-6 bg-foreground transition-transform ${isMarketingPage ? "duration-200" : "duration-300"} ${menuOpen ? "-translate-y-2 -rotate-45" : ""}`} />
         </button>
       </div>
 
       {/* Mobile Menu */}
-      {menuOpen && (
-        <div className="md:hidden border-t border-border px-6 py-4 flex flex-col gap-2 bg-surface">
+      {isMarketingPage ? (
+        <div
+          id="marketing-mobile-menu"
+          className="public-mobile-menu lg:hidden"
+          data-open={menuOpen}
+          aria-hidden={!menuOpen}
+          inert={!menuOpen}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setMenuOpen(false);
+          }}
+        >
+          <div className="public-mobile-menu__inner">
+            <div className="flex flex-col gap-2 border-t border-border bg-surface px-4 py-4 sm:px-6">
+              {navLinks.map(({ label, to }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end
+                  onClick={() => setMenuOpen(false)}
+                  tabIndex={menuOpen ? undefined : -1}
+                  className={({ isActive }) =>
+                    `public-nav-link rounded-full px-4 py-2 text-sm transition-colors duration-200 ${
+                      isActive
+                        ? "bg-secondary text-secondary-foreground font-medium"
+                        : "text-muted-foreground hover:bg-secondary hover:text-secondary-foreground"
+                    }`
+                  }
+                >
+                  {label}
+                </NavLink>
+              ))}
+              <div className="mt-2 flex flex-col gap-2">
+                <Link
+                  to={RoutePath.LOGIN}
+                  onClick={() => setMenuOpen(false)}
+                  tabIndex={menuOpen ? undefined : -1}
+                  className="rounded-full border border-border px-5 py-2 text-center text-sm font-medium text-foreground transition-colors duration-200 hover:bg-secondary"
+                >
+                  View Dashboard
+                </Link>
+                <Link
+                  to={RoutePath.SIGNUP}
+                  onClick={() => setMenuOpen(false)}
+                  tabIndex={menuOpen ? undefined : -1}
+                  className="rounded-full px-5 py-2 text-center text-sm font-medium gradient-primary text-primary-foreground transition-opacity duration-200 hover:opacity-90"
+                >
+                  Start free trial
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : menuOpen ? (
+        <div className="md:hidden flex flex-col gap-2 border-t border-border bg-surface px-6 py-4">
           {navLinks.map(({ label, to }) => (
             <NavLink
               key={to}
@@ -88,7 +155,7 @@ const Navbar = () => {
               end
               onClick={() => setMenuOpen(false)}
               className={({ isActive }) =>
-                `px-4 py-2 rounded-full text-sm transition-colors duration-200 ${
+                `rounded-full px-4 py-2 text-sm transition-colors duration-200 ${
                   isActive
                     ? "bg-secondary text-secondary-foreground font-medium"
                     : "text-muted-foreground hover:bg-secondary hover:text-secondary-foreground"
@@ -98,24 +165,24 @@ const Navbar = () => {
               {label}
             </NavLink>
           ))}
-          <div className="flex flex-col gap-2 mt-2">
+          <div className="mt-2 flex flex-col gap-2">
             <Link
               to={RoutePath.LOGIN}
               onClick={() => setMenuOpen(false)}
-              className="px-5 py-2 rounded-full text-sm font-medium border border-border text-foreground hover:bg-secondary transition-colors duration-200 text-center"
+              className="rounded-full border border-border px-5 py-2 text-center text-sm font-medium text-foreground transition-colors duration-200 hover:bg-secondary"
             >
               View Dashboard
             </Link>
             <Link
               to={RoutePath.SIGNUP}
               onClick={() => setMenuOpen(false)}
-              className="px-5 py-2 rounded-full text-sm font-medium gradient-primary text-primary-foreground hover:opacity-90 transition-opacity duration-200 text-center"
+              className="rounded-full px-5 py-2 text-center text-sm font-medium gradient-primary text-primary-foreground transition-opacity duration-200 hover:opacity-90"
             >
               Start free trial
             </Link>
           </div>
         </div>
-      )}
+      ) : null}
     </nav>
   );
 };

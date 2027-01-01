@@ -63,7 +63,7 @@ public class MeetingService {
         Long tenantId = requireTenantId(currentUser);
         if (customerId != null) {
             resolveCustomer(currentUser, customerId);
-            return meetingRepository.findByTenantIdAndCustomerIdOrderByStartsAtDesc(tenantId, customerId).stream().map(this::toDto).toList();
+            return meetingRepository.findOfCustomer(tenantId, customerId).stream().map(this::toDto).toList();
         }
         if (leadId != null) {
             resolveLead(currentUser, leadId);

@@ -45,9 +45,10 @@ import java.util.regex.Pattern;
 public class MeetingSummaryService {
 
     public static final int MAX_TRANSCRIPT = 200_000;
-    /** What is sent to the model: the start and the end of a very long conversation. */
-    private static final int HEAD = 40_000;
-    private static final int TAIL = 20_000;
+    /** What is sent to the model at most: the start (two thirds) and the end of a very long conversation. */
+    private static final int MAX_SENT = 60_000;
+    /** Kept free for the meeting details around the transcript when the AI plan limits the prompt. */
+    private static final int AROUND = 1_500;
     private static final Set<String> SOURCES = Set.of("browser", "upload", "pasted");
     private static final Set<String> METHODS = Set.of("verbal", "written", "email");
     private static final Set<String> MOODS = Set.of("positive", "neutral", "negative", "mixed");
@@ -181,8 +182,8 @@ public class MeetingSummaryService {
             throw ApiException.badRequest("Add the meeting's transcript first — capture it while recording, or paste or upload it");
         }
         String text = AiRedactor.redact(DataEncryption.get().decrypt(stored));
-        boolean partial = text.length() > HEAD + TAIL;
-        String sent = partial ? text.substring(0, HEAD) + "\n[… middle of the conversation left out …]\n" + text.substring(text.length() - TAIL) : text;
+        String sent = shorten(text, llm.maxPromptChars());
+        boolean partial = !sent.equals(text);
         String with = meeting.getCustomer() != null ? "Customer: " + meeting.getCustomer().getCompanyName()
                 : "Lead: " + meeting.getLead().getLeadName() + (meeting.getLead().getCompanyName() != null ? " at " + meeting.getLead().getCompanyName() : "");
         String prompt = "Company: " + meeting.getTenant().getCompanyName() + "\n" + with + "\nMeeting: " + meeting.getTitle() + " on "
@@ -220,7 +221,7 @@ public class MeetingSummaryService {
             throw ApiException.badRequest("Add the meeting's transcript first — capture it while recording, or paste or upload it");
         }
         String text = AiRedactor.redact(DataEncryption.get().decrypt(stored));
-        String sent = text.length() > HEAD + TAIL ? text.substring(0, HEAD) + "\n[… middle left out …]\n" + text.substring(text.length() - TAIL) : text;
+        String sent = shorten(text, llm.maxPromptChars());
         List<User> staff = userRepository.findByTenantId(meeting.getTenant().getId()).stream()
                 .filter(u -> u.getStatus() == AccountStatus.ACTIVE && u.getRole().getName() != RoleType.SUPER_ADMIN).toList();
         LocalDate day = meeting.getStartsAt().toLocalDate();
@@ -303,6 +304,16 @@ public class MeetingSummaryService {
         } catch (JsonProcessingException e) {
             return null;
         }
+    }
+
+    /** The whole conversation if it fits, else its start and end, within what the AI plan takes ({@code maxPrompt}, 0 = no special limit). */
+    static String shorten(String text, int maxPrompt) {
+        int room = maxPrompt <= 0 ? MAX_SENT : Math.max(1_000, Math.min(MAX_SENT, maxPrompt - AROUND));
+        if (text.length() <= room) {
+            return text;
+        }
+        int head = room * 2 / 3;
+        return text.substring(0, head) + "\n[… middle of the conversation left out …]\n" + text.substring(text.length() - (room - head));
     }
 
     /** Removes VTT/SRT headers, cue numbers and timings; trims blank runs. */

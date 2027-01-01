@@ -27,6 +27,9 @@ import com.company.crm.common.scope.DataScope;
 import com.company.crm.common.scope.DataScopeResolver;
 import com.company.crm.customer.entity.Customer;
 import com.company.crm.customer.repository.CustomerRepository;
+import com.company.crm.customer.service.DuplicateCheckService;
+import com.company.crm.subscription.service.PlanLimitService;
+import com.company.crm.subscription.service.PlanLimitService.LimitedResource;
 import com.company.crm.lead.dto.request.LeadReqDto;
 import com.company.crm.lead.dto.request.LeadStageReqDto;
 import com.company.crm.lead.dto.response.LeadResDto;
@@ -66,6 +69,8 @@ public class LeadService {
     private final ApplicationEventPublisher eventPublisher;
     private final AuditService auditService;
     private final PageRequestFactory pageRequestFactory;
+    private final PlanLimitService planLimitService;
+    private final DuplicateCheckService duplicateCheckService;
 
     // open-in-view is disabled (see application.properties) — the mapper walks lazy
     // associations (owner, convertedCustomer, tenant), so the session must stay open through mapping.
@@ -133,7 +138,8 @@ public class LeadService {
      * FR-2.4/BR-1: move a lead through the pipeline. A forward jump requires
      * {@code force=true} (logically the "explicit user override" BR-1 calls for);
      * moving to the same or an earlier stage is always allowed (e.g. reopening a lead).
-     * FR-2.6/BR-2: reaching CONVERTED auto-creates a linked Customer, once.
+     * FR-2.6/BR-2: reaching CONVERTED auto-creates a linked Customer, once — within the plan's
+     * customer limit, and only after confirmation if the company seems to be a customer already.
      */
     @Transactional
     public LeadResDto changeStage(User currentUser, Long leadId, LeadStageReqDto dto) {
@@ -149,6 +155,10 @@ public class LeadService {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "Leads must move through the pipeline in order. Pass force=true to skip stages.", "STAGE_SKIP");
         }
+        boolean converts = target == LeadStage.CONVERTED && lead.getConvertedCustomer() == null;
+        if (converts) {
+            assertCanConvert(currentUser, lead, dto.isConfirmDuplicate());
+        }
         if (isForwardSkip) {
             auditService.record(currentUser, AuditAction.LEAD_STAGE_OVERRIDDEN, "lead", lead.getId(),
                     StageOverrides.details(current.getDbValue(), target.getDbValue(), target.getOrder() - current.getOrder() - 1,
@@ -158,7 +168,7 @@ public class LeadService {
         lead.setStage(target);
 
         // BR-2: a converted lead auto-generates a linked Customer record AND Sales Opportunity.
-        if (target == LeadStage.CONVERTED && lead.getConvertedCustomer() == null) {
+        if (converts) {
             Customer customer = convertToCustomer(lead);
             lead.setConvertedCustomer(customer);
             opportunityService.createFromLeadConversion(lead, customer);
@@ -213,6 +223,24 @@ public class LeadService {
     }
 
     // ==================== Helpers ====================
+
+    /** The same checks as adding a customer by hand: the plan's limit, then possible duplicates. */
+    private void assertCanConvert(User currentUser, Lead lead, boolean confirmDuplicate) {
+        planLimitService.assertCanAdd(lead.getTenant(), LimitedResource.CUSTOMERS);
+        if (confirmDuplicate) {
+            return;
+        }
+        duplicateCheckService.check(currentUser, new DuplicateCheckService.CheckReq("lead", lead.getCompanyName(),
+                        lead.getContactEmail(), lead.getId())).stream()
+                .filter(match -> "customer".equals(match.recordType()))
+                .findFirst()
+                .ifPresent(match -> {
+                    // DUPLICATE_CUSTOMER: the client may ask the user and resend with confirmDuplicate=true.
+                    throw new ApiException(HttpStatus.CONFLICT, "A customer with the same " + match.matchedOn() + " already exists"
+                            + (match.name() != null ? ": " + match.name() : "") + ". Confirm to create another customer from this lead.",
+                            "DUPLICATE_CUSTOMER");
+                });
+    }
 
     private Customer convertToCustomer(Lead lead) {
         Customer customer = new Customer();

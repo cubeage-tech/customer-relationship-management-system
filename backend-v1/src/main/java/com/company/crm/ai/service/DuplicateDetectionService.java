@@ -34,6 +34,9 @@ import java.util.regex.Pattern;
  * from 85%, with the reasons. Candidates are found by blocking keys, so the scan doesn't compare
  * every pair. Worked out inside the CRM (nothing goes to an AI provider). A user sees pairs where
  * they can open both customers, and can mark a pair "not a duplicate" so it isn't suggested again.
+ *
+ * <p>FR-AI-9.2: the same for contact persons — within one customer by email, phone or name, and
+ * across customers by email or phone (a name alone is not enough there: many people share one).
  */
 @Service
 @RequiredArgsConstructor
@@ -63,6 +66,15 @@ public class DuplicateDetectionService {
     private record Row(Long id, String name, Long ownerId, String ownerName, LocalDateTime createdAt, String emailHash, String phoneHash,
                        String emailDomain, String website, String norm, Set<String> tokens) {}
 
+    public record ContactSide(Long id, String name, String designation, Long customerId, String customerName, String ownerName) {}
+
+    /** {@code sameCustomer}: both belong to one customer, so they can be merged directly. */
+    public record ContactPair(ContactSide first, ContactSide second, boolean sameCustomer, double score, String level, List<String> reasons) {}
+
+    private record Person(ContactSide side, Long ownerId, String emailHash, String phoneHash, String norm) {}
+
+    private static final Pattern TITLES = Pattern.compile("\\b(mr|mrs|ms|miss|dr|prof|shri|sri|smt|kumari|er)\\b");
+
     private final JdbcTemplate jdbc;
     private final DataScopeResolver scopes;
     private final AuditService auditService;
@@ -81,9 +93,7 @@ public class DuplicateDetectionService {
                             businessDomain(decrypt(rs.getString("email"))), websiteDomain(rs.getString("website")), norm.replace(" ", ""), tokens(norm));
                 }, tenantId).stream().filter(r -> scope.allows(r.ownerId())).toList();
 
-        Set<String> dismissedPairs = new HashSet<>();
-        jdbc.query("SELECT first_id, second_id FROM duplicate_dismissals WHERE tenant_id = ? AND record_type = 'customer'",
-                rs -> { dismissedPairs.add(rs.getLong(1) + ":" + rs.getLong(2)); }, tenantId);
+        Set<String> dismissedPairs = dismissed(tenantId, "customer");
 
         // Blocking: only records that share a key are compared.
         Map<String, List<Row>> blocks = new HashMap<>();
@@ -119,27 +129,130 @@ public class DuplicateDetectionService {
                 .limit(MAX_PAIRS).toList();
     }
 
+    private Set<String> dismissed(Long tenantId, String recordType) {
+        Set<String> out = new HashSet<>();
+        jdbc.query("SELECT first_id, second_id FROM duplicate_dismissals WHERE tenant_id = ? AND record_type = ?",
+                rs -> { out.add(rs.getLong(1) + ":" + rs.getLong(2)); }, tenantId, recordType);
+        return out;
+    }
+
+    /** FR-AI-9.2: probable duplicate contact persons of the customers the user can open. */
+    @Transactional(readOnly = true)
+    public List<ContactPair> contacts(User user) {
+        Long tenantId = tenant(user);
+        DataScope scope = scopes.resolve(user);
+        List<Person> people = jdbc.query("SELECT cc.id, cc.name, cc.designation, cc.email_hash, cc.phone_hash, c.id AS customer_id, c.company_name, "
+                        + "c.owner_id, u.full_name FROM customer_contacts cc JOIN customers c ON c.id = cc.customer_id LEFT JOIN users u ON u.id = c.owner_id "
+                        + "WHERE c.tenant_id = ? AND c.status = 'active' AND c.erased_at IS NULL ORDER BY cc.id",
+                (rs, i) -> new Person(new ContactSide(rs.getLong("id"), rs.getString("name"), rs.getString("designation"), rs.getLong("customer_id"),
+                        rs.getString("company_name"), rs.getString("full_name")), (Long) rs.getObject("owner_id"), rs.getString("email_hash"),
+                        rs.getString("phone_hash"), personName(rs.getString("name"))), tenantId).stream().filter(p -> scope.allows(p.ownerId())).toList();
+        Set<String> dismissedPairs = dismissed(tenantId, "contact");
+
+        Map<String, List<Person>> blocks = new HashMap<>();
+        for (Person p : people) {
+            blocks.computeIfAbsent("c:" + p.side().customerId(), k -> new ArrayList<>()).add(p);
+            if (p.emailHash() != null) {
+                blocks.computeIfAbsent("e:" + p.emailHash(), k -> new ArrayList<>()).add(p);
+            }
+            if (p.phoneHash() != null) {
+                blocks.computeIfAbsent("p:" + p.phoneHash(), k -> new ArrayList<>()).add(p);
+            }
+        }
+        Map<String, ContactPair> pairs = new HashMap<>();
+        for (List<Person> members : blocks.values()) {
+            for (int i = 0; i < members.size(); i++) {
+                for (int j = i + 1; j < members.size(); j++) { // members are in id order
+                    Person a = members.get(i);
+                    Person b = members.get(j);
+                    String id = a.side().id() + ":" + b.side().id();
+                    if (pairs.containsKey(id) || dismissedPairs.contains(id)) {
+                        continue;
+                    }
+                    ContactPair pair = scoreContacts(a, b);
+                    if (pair != null) {
+                        pairs.put(id, pair);
+                    }
+                }
+            }
+        }
+        return pairs.values().stream()
+                .sorted(Comparator.comparingDouble(ContactPair::score).reversed().thenComparing(p -> p.first().id()))
+                .limit(MAX_PAIRS).toList();
+    }
+
+    private static ContactPair scoreContacts(Person a, Person b) {
+        boolean sameCustomer = a.side().customerId().equals(b.side().customerId());
+        List<String> reasons = new ArrayList<>();
+        double notSame = 1;
+        if (a.emailHash() != null && a.emailHash().equals(b.emailHash())) {
+            notSame *= 0.05;
+            reasons.add("Same email address");
+        }
+        if (a.phoneHash() != null && a.phoneHash().equals(b.phoneHash())) {
+            notSame *= 0.3; // often a shared office number
+            reasons.add("Same phone number");
+        }
+        double sim = a.norm().length() < 3 || b.norm().length() < 3 ? 0 : jaroWinkler(a.norm(), b.norm());
+        if (sim >= 1) {
+            notSame *= sameCustomer ? 0.1 : 0.5;
+            reasons.add("Same name");
+        } else if (sim >= 0.92) {
+            notSame *= sameCustomer ? 0.4 : 0.6;
+            reasons.add("Very similar name (" + Math.round(sim * 100) + "% alike)");
+        }
+        boolean nameOnly = reasons.stream().noneMatch(r -> r.startsWith("Same email") || r.startsWith("Same phone"));
+        double score = Math.round((1 - notSame) * 100) / 100.0;
+        if (score < SHOWN || (nameOnly && !sameCustomer)) {
+            return null;
+        }
+        if (sameCustomer) {
+            reasons.add("Both at " + a.side().customerName());
+        }
+        return new ContactPair(a.side(), b.side(), sameCustomer, score, score >= LIKELY ? "likely" : "possible", reasons);
+    }
+
+    /** "Mr. Ravi  Patil" and "Patil Ravi" are the same name: titles dropped, words in alphabetical order. */
+    static String personName(String name) {
+        if (name == null) {
+            return "";
+        }
+        String n = TITLES.matcher(name.toLowerCase(Locale.ROOT)).replaceAll(" ").replaceAll("[^\\p{L}\\p{M}\\p{N}]+", " ").trim();
+        return Arrays.stream(n.split(" ")).sorted().collect(java.util.stream.Collectors.joining(" "));
+    }
+
     /** "Not a duplicate": the pair is no longer suggested. */
     @Transactional
     public void dismiss(User user, Long oneId, Long otherId) {
+        dismiss(user, "customer", "SELECT id, owner_id FROM customers WHERE tenant_id = ? AND id IN (?, ?)", oneId, otherId);
+    }
+
+    @Transactional
+    public void dismissContacts(User user, Long oneId, Long otherId) {
+        dismiss(user, "contact", "SELECT cc.id, c.owner_id FROM customer_contacts cc JOIN customers c ON c.id = cc.customer_id "
+                + "WHERE c.tenant_id = ? AND cc.id IN (?, ?)", oneId, otherId);
+    }
+
+    /** {@code find}: fixed SQL giving both records with their owner. */
+    private void dismiss(User user, String what, String find, Long oneId, Long otherId) {
         if (oneId == null || otherId == null || oneId.equals(otherId)) {
-            throw ApiException.badRequest("Give two different customers");
+            throw ApiException.badRequest("Give two different " + what + "s");
         }
         Long tenantId = tenant(user);
         DataScope scope = scopes.resolve(user);
-        List<Map<String, Object>> found = jdbc.queryForList("SELECT id, owner_id FROM customers WHERE tenant_id = ? AND id IN (?, ?)", tenantId, oneId, otherId);
+        List<Map<String, Object>> found = jdbc.queryForList(find, tenantId, oneId, otherId);
         if (found.size() != 2 || found.stream().anyMatch(r -> !scope.allows(r.get("owner_id") == null ? null : ((Number) r.get("owner_id")).longValue()))) {
-            throw ApiException.notFound("Customer not found");
+            throw ApiException.notFound(what.equals("customer") ? "Customer not found" : "Contact not found");
         }
         long first = Math.min(oneId, otherId);
         long second = Math.max(oneId, otherId);
         try {
-            jdbc.update("INSERT INTO duplicate_dismissals (tenant_id, record_type, first_id, second_id, dismissed_by) VALUES (?, 'customer', ?, ?, ?)",
-                    tenantId, first, second, user.getId());
+            jdbc.update("INSERT INTO duplicate_dismissals (tenant_id, record_type, first_id, second_id, dismissed_by) VALUES (?, ?, ?, ?, ?)",
+                    tenantId, what, first, second, user.getId());
         } catch (DuplicateKeyException alreadyDismissed) {
             return;
         }
-        auditService.record(user, AuditAction.DUPLICATE_DISMISSED, "customer", first, "customers #" + first + " and #" + second + " are not duplicates");
+        auditService.record(user, AuditAction.DUPLICATE_DISMISSED, what, first, what + "s #" + first + " and #" + second + " are not duplicates");
     }
 
     /**

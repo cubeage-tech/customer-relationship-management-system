@@ -1,0 +1,611 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Optimization roadmap</title><style>body{font:16px/1.55 system-ui,Segoe UI,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#1c2430;background:#fff}h1,h2,h3{line-height:1.25}h2{margin-top:2.2rem;border-bottom:1px solid #d5dbe3;padding-bottom:.3rem}h3{margin-top:1.8rem}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}th,td{border:1px solid #d5dbe3;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f1f4f8}a{color:#0b5cad}code{background:#f1f4f8;padding:.1em .3em;border-radius:3px}.CRITICAL,.FAIL{color:#a61b1b;font-weight:600}.HIGH{color:#a34a00;font-weight:600}.PARTIAL,.MEDIUM{color:#7a5a00;font-weight:600}.PASS{color:#1c6b36;font-weight:600}</style></head><body><h1>Optimization roadmap</h1>
+<p>Nothing in this plan has been implemented. Each finding appears once, in the phase where it should start. Complexity is relative: low is a small, local change, and high affects several modules.</p>
+<h2>Order inside Phase 1</h2>
+<ol>
+<li>Rotate credentials and check production variables. No code is needed for the first step.</li>
+<li>Set mail timeouts. This is a small configuration change that stops endless waiting.</li>
+<li>Add timing and health data, so that later work can be measured.</li>
+<li>Then the remaining items of the phase.</li>
+</ol>
+<h2>Phase 1: Critical fixes</h2>
+<p>11 items.</p>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-01</a>: Email is sent on the request thread with no SMTP timeout, so a request can block forever (CRITICAL)</h3>
+<ul>
+<li><strong>Root cause:</strong> JavaMail waits indefinitely by default. The afterCommit and @TransactionalEventListener hooks look asynchronous but still run on the caller's request thread.</li>
+<li><strong>Solution:</strong> 1) Set mail.smtp.connectiontimeout, timeout and writetimeout (for example 5 to 10 s). 2) Write each email to the existing mail outbox inside the business transaction and let a background worker send it, so no request waits for SMTP.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailService.java">MailService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/EmailVerificationTokenService.java">EmailVerificationTokenService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java">AuthService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java">CommunicationService.java</a>, <a href="../../../frontend-v1/src/core/services/interceptor.service.js">interceptor.service.js</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low (timeouts), Medium (outbox-first)</li>
+<li><strong>Expected outcome:</strong> Removes the unbounded wait. After step 2, response time no longer depends on the mail server.</li>
+<li><strong>Verification:</strong> Repeat the silent-server probe through the real endpoints; confirm sign-up returns promptly and the email arrives later from the outbox.</li>
+<li><strong>Risks:</strong> Users see 'queued' where they saw 'sent'; the outbox worker must be monitored</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-01</a>: Database, mail and payment credentials are committed to the repository (CRITICAL)</h3>
+<ul>
+<li><strong>Root cause:</strong> Real values were used as defaults or comments.</li>
+<li><strong>Solution:</strong> Rotate all three now, then remove them from the file, check access logs and add secret scanning.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Ends the exposure.</li>
+<li><strong>Verification:</strong> Confirm the old values are rejected, and that a secret scan of the current tree is clean.</li>
+<li><strong>Risks:</strong> Every environment using the old values must be updated at the same time</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-03</a>: All scheduled jobs share one thread, so one stuck job stops all of them (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Default scheduler size combined with network I/O inside jobs.</li>
+<li><strong>Solution:</strong> Set a scheduler pool of roughly 4 to 8 threads, give campaign sending its own executor, and alert when a job has not completed on time.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/scheduler/CampaignJobs.java">CampaignJobs.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/communication/scheduler/OutboundRetryJob.java">OutboundRetryJob.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/support/scheduler/TicketEscalationJob.java">TicketEscalationJob.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/calllog/IntegrationCallLog.java">IntegrationCallLog.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java">CampaignDeliveryService.java</a></li>
+<li><strong>Dependencies:</strong> PERF-01</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Isolates failures and lets reminders and escalations run on time.</li>
+<li><strong>Verification:</strong> Make one job sleep in a test profile and confirm that the others still run.</li>
+<li><strong>Risks:</strong> Parallel jobs use more connections; size the pool with PERF-02</li>
+</ul>
+<h3><a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-01</a>: If the backend runs on Render's free plan, two platform limits each match the reported timeout (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> The plan type is not visible in the repository, so whether this applies is NOT VERIFIED.</li>
+<li><strong>Solution:</strong> Check the plan first. If it is free, use a paid always-on instance for production, or send email through a provider's HTTPS API.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a>, <a href="../../../frontend-v1/src/core/services/interceptor.service.js">interceptor.service.js</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Removes cold-start failures and restores email.</li>
+<li><strong>Verification:</strong> Time a request after 20 idle minutes; check integration_calls for provider 'smtp'.</li>
+<li><strong>Risks:</strong> Running cost</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-02</a>: Built-in fallback values for the token-signing secret and the super-admin password (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Convenience defaults without a production check.</li>
+<li><strong>Solution:</strong> Remove the defaults and refuse to start without them, as DATA_ENCRYPTION_KEY already does. Check the production variables today.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/config/DataSeeder.java">DataSeeder.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Removes a full-takeover path.</li>
+<li><strong>Verification:</strong> Start without the variables and confirm that startup fails.</li>
+<li><strong>Risks:</strong> Local setups need the variables</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-01</a>: Discount approval can be bypassed by recording the customer's approval (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> The status change does not check the current state.</li>
+<li><strong>Solution:</strong> Define the allowed status changes in one place and require a sent quotation with a cleared discount before Approved.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Enforces BR-3 everywhere.</li>
+<li><strong>Verification:</strong> Integration test for each forbidden change.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-03</a>: Deleting an opportunity also deletes its commission record, even if paid (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Hard delete combined with a cascading foreign key.</li>
+<li><strong>Solution:</strong> Block deletion of won deals and deals with commission, archive instead, and change the constraint to RESTRICT.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/sales/service/OpportunityService.java">OpportunityService.java</a>, <a href="../../../backend-v1/src/main/resources/db/migration/V34__add_sales_force_management.sql">V34__add_sales_force_management.sql</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Protects financial history.</li>
+<li><strong>Verification:</strong> Test: deleting a deal with commission is refused.</li>
+<li><strong>Risks:</strong> Needs a schema migration</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-04</a>: There is no way to edit, deactivate or change the role of a user (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> User lifecycle was not built.</li>
+<li><strong>Solution:</strong> Add edit, role change, deactivate and reactivate, with audit entries, token revocation and record reassignment.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/user/controller/UserController.java">UserController.java</a></li>
+<li><strong>Dependencies:</strong> SEC-03</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Safe off-boarding.</li>
+<li><strong>Verification:</strong> Deactivate a user and confirm immediate loss of access.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">DAT-01</a>: Uploaded files are stored on the server's local disk (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Cloud storage was not implemented.</li>
+<li><strong>Solution:</strong> Implement the existing DocumentStorage interface for S3-compatible storage with encryption, and migrate files. Until then attach a persistent disk.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/storage/LocalDocumentStorage.java">LocalDocumentStorage.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Durable files and horizontal scaling.</li>
+<li><strong>Verification:</strong> Upload, redeploy, download.</li>
+<li><strong>Risks:</strong> Existing files must be copied</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-11</a>: There is no request timing or health data to locate slow endpoints (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Observability was not part of the build.</li>
+<li><strong>Solution:</strong> Add Actuator health and metrics (secured), log each request's duration with its request ID, and set log_min_duration_statement.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/pom.xml">pom.xml</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/calllog/IntegrationCallLog.java">IntegrationCallLog.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Every later fix can be measured.</li>
+<li><strong>Verification:</strong> Find one slow request by its ID in the logs and break down its time.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-06</a>: Names are inserted unescaped into verification and password-reset emails (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> The existing escape() helper is not used in these two templates.</li>
+<li><strong>Solution:</strong> Escape the name in both templates and limit its length and characters.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailService.java">MailService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/dto/request/AdminSignupRequest.java">AdminSignupRequest.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Closes a phishing route.</li>
+<li><strong>Verification:</strong> Unit test with &lt;a&gt; in the name.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h2>Phase 2: High-priority improvements</h2>
+<p>21 items.</p>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-02</a>: Database connections are held while waiting for external services, with a default-sized pool (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Transaction boundaries wrap network I/O. REQUIRES_NEW work, such as queueing a failed email, needs a second connection while the first is still held.</li>
+<li><strong>Solution:</strong> Move external calls outside transactions: save, commit, call, then save the outcome. Set an explicit pool size that fits the database plan, a connection-timeout well below 30 s, and leak detection.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java">CommunicationService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/payment/service/PaymentService.java">PaymentService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationLinkEmailer.java">QuotationLinkEmailer.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/mail/MailOutboxService.java">MailOutboxService.java</a></li>
+<li><strong>Dependencies:</strong> PERF-01</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Contains a third-party slowdown to the feature that uses it.</li>
+<li><strong>Verification:</strong> Hold 10 calls against a slow stub and confirm that list endpoints still respond; watch Hikari pending-thread metrics.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-04</a>: Screens load complete, unpaged data sets, and the Opportunities page repeats this every 10 seconds (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Paging is optional on the API, and these screens do not request it.</li>
+<li><strong>Solution:</strong> Page every list. Replace full-table dropdowns with a search-as-you-type picker (RecordPicker already works this way, but should also request a single page). Use the summary endpoints for counts. Poll less often, or send 'changed since' requests.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx">Opportunities.jsx</a>, <a href="../../../frontend-v1/src/pages/quotations/Quotations.jsx">Quotations.jsx</a>, <a href="../../../frontend-v1/src/pages/service/ServiceTickets.jsx">ServiceTickets.jsx</a>, <a href="../../../frontend-v1/src/pages/dashboard/AdminDashboard.jsx">AdminDashboard.jsx</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Response size becomes constant instead of proportional to tenant size.</li>
+<li><strong>Verification:</strong> Compare request count and transferred size in the browser network panel before and after, on a tenant with 10,000+ records.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-05</a>: Server lists are loaded completely and filtered in Java (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Filtering was written with Java streams instead of database queries.</li>
+<li><strong>Solution:</strong> Use the Specification and Pageable pattern already used for leads and customers.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/support/service/ServiceTicketService.java">ServiceTicketService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignService.java">CampaignService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/ProductService.java">ProductService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/integration/service/ErpSyncService.java">ErpSyncService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Bounded queries and memory use.</li>
+<li><strong>Verification:</strong> Extend ScalePerformanceTest to quotations and tickets with the 2 s budget.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-06</a>: Launching a campaign inserts one row per customer inside the web request (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Audience creation runs in the request instead of a background job.</li>
+<li><strong>Solution:</strong> Create recipients with one INSERT ... SELECT, or mark the campaign 'preparing' and build the audience in the background.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignDeliveryService.java">CampaignDeliveryService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/service/CampaignService.java">CampaignService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Request time becomes independent of audience size.</li>
+<li><strong>Verification:</strong> Time a launch with a 10,000-customer segment in a test environment.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-02</a>: No automated build, test or lint runs, and one workflow merges and pushes unchecked code (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> The pipeline was never extended to verification.</li>
+<li><strong>Solution:</strong> Run backend tests, frontend lint and build, and Flutter tests on every pull request, make them required, and remove the unconditional merge.</li>
+<li><strong>Affected files:</strong> <a href="../../../.github/workflows/auto-merge.yml">auto-merge.yml</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Regressions are caught before merging.</li>
+<li><strong>Verification:</strong> Open a pull request with a failing test and confirm it is blocked.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-03</a>: Access tokens stay valid for 24 hours after logout or password reset (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> A long lifetime without a token version.</li>
+<li><strong>Solution:</strong> Lower the default to about 15 minutes, since refresh already works, and add a token version on the user that is raised on reset.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java">AuthService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/security/JwtAuthFilter.java">JwtAuthFilter.java</a></li>
+<li><strong>Dependencies:</strong> SEC-05</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Resets take effect quickly.</li>
+<li><strong>Verification:</strong> Integration test: the old token returns 401 after a reset.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-02</a>: Approved quotations can be edited or sent again (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> No locking after the customer's answer.</li>
+<li><strong>Solution:</strong> Lock quotations after a response and create a new revision for changes.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></li>
+<li><strong>Dependencies:</strong> FUN-01</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Trustworthy records.</li>
+<li><strong>Verification:</strong> Tests: editing or resending an approved quotation returns an error.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-09</a>: Search boxes send a request per keystroke, and old responses can overwrite new ones (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Data is fetched in useEffect instead of through React Query, which is installed.</li>
+<li><strong>Solution:</strong> Use the existing debounce hook and React Query with cancellation on these pages.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/src/pages/leads/Leads.jsx">Leads.jsx</a>, <a href="../../../frontend-v1/src/pages/customers/Customers.jsx">Customers.jsx</a>, <a href="../../../frontend-v1/src/pages/quotations/Quotations.jsx">Quotations.jsx</a>, <a href="../../../frontend-v1/src/pages/opportunities/Opportunities.jsx">Opportunities.jsx</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Fewer requests and correct results.</li>
+<li><strong>Verification:</strong> Type a 10-letter term and count requests in the network panel.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-03</a>: The container image is not production-ready (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> A development-style Dockerfile is used for deployment.</li>
+<li><strong>Solution:</strong> Use a multi-stage build with a JRE image, a non-root user, .dockerignore, -XX:MaxRAMPercentage and a health check.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/Dockerfile">Dockerfile</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Smaller, safer and more predictable deployments.</li>
+<li><strong>Verification:</strong> Build the image and inspect its size, user and contents.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-04</a>: Missing deployment basics: health endpoint, configurable port and graceful shutdown (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Platform integration was not configured.</li>
+<li><strong>Solution:</strong> Use server.port=${PORT:8080}, add an Actuator readiness check and enable graceful shutdown.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></li>
+<li><strong>Dependencies:</strong> PERF-11</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Safer deploys.</li>
+<li><strong>Verification:</strong> Deploy to staging during a long request and confirm it completes.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-04</a>: Public endpoints have no rate limiting, and login lockout can be used against a victim (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> No IP-based or global limiter.</li>
+<li><strong>Solution:</strong> Limit by IP address and by email on public endpoints, at the edge or in the app.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java">AuthService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/security/Security.java">Security.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Reduces abuse and outages.</li>
+<li><strong>Verification:</strong> Exceed the limit in staging and expect HTTP 429.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-05</a>: Renewing the session can sign users out by mistake (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Temporary errors are not separated from a rejected token, and tabs are not coordinated.</li>
+<li><strong>Solution:</strong> Sign out only on an explicit 401 from refresh. Coordinate tabs with the Web Locks API, or allow a few seconds of grace for the previous token.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/src/core/services/interceptor.service.js">interceptor.service.js</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/RefreshTokenService.java">RefreshTokenService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Stable sessions.</li>
+<li><strong>Verification:</strong> Block /auth/refresh in the browser and confirm that the session is kept.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-07</a>: Known vulnerabilities in frontend dependencies (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> No update routine.</li>
+<li><strong>Solution:</strong> Update axios, react-router-dom, firebase and vite, then rerun the build and audit. Add an audit step to CI.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/package.json">package.json</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Fewer known weaknesses.</li>
+<li><strong>Verification:</strong> npm audit is clean and the build passes.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-08</a>: Discount approval has no self-approval or team check (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Missing owner and scope checks.</li>
+<li><strong>Solution:</strong> Reject approval by the owner or creator and apply the manager's team scope.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/controller/QuotationController.java">QuotationController.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Real separation of duties.</li>
+<li><strong>Verification:</strong> Test: self-approval returns 403.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-09</a>: Two quotations created at the same moment can get the same number, and one fails (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Count-based numbering without a lock.</li>
+<li><strong>Solution:</strong> Use a per-tenant counter row or a retry on conflict.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/common/exception/GlobalExceptionHandler.java">GlobalExceptionHandler.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> No lost quotations.</li>
+<li><strong>Verification:</strong> Create 20 quotations in parallel in a test.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-10</a>: The inbox can hide a salesperson's messages (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> The limit is applied before the filter.</li>
+<li><strong>Solution:</strong> Filter in the query and add paging.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java">CommunicationService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> A complete inbox.</li>
+<li><strong>Verification:</strong> Seed 600 newer messages of other users and check the inbox.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-11</a>: A sales manager without a team sees the whole company's data (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Fail-open default.</li>
+<li><strong>Solution:</strong> Fall back to own records and show an 'assign a team' message.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/DataScopeResolver.java">DataScopeResolver.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Least privilege.</li>
+<li><strong>Verification:</strong> Test with a manager who has no team.</li>
+<li><strong>Risks:</strong> Managers without a team lose visibility until assigned</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-12</a>: Sales executives can assign records to other people (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> The field is not checked against the role.</li>
+<li><strong>Solution:</strong> Ignore or reject ownerId unless the user may assign.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/sales/service/OpportunityService.java">OpportunityService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/service/QuotationService.java">QuotationService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Correct ownership and commission.</li>
+<li><strong>Verification:</strong> Test: a sales executive sending another ownerId gets 403.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-13</a>: Email addresses are case-sensitive at sign-in (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> No normalisation.</li>
+<li><strong>Solution:</strong> Store addresses in lower case and add a unique index on lower(email) after checking for collisions.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java">AuthService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/user/repository/UserRepository.java">UserRepository.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Fewer login problems.</li>
+<li><strong>Verification:</strong> Sign up in mixed case and sign in in lower case.</li>
+<li><strong>Risks:</strong> Existing case-only duplicates must be resolved first</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">DAT-03</a>: No backup or restore procedure is documented (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not documented.</li>
+<li><strong>Solution:</strong> Document schedule and retention, back up the encryption key separately, and test a restore.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/docker-compose.yml">docker-compose.yml</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Known recovery path.</li>
+<li><strong>Verification:</strong> Restore into a separate database and compare counts.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-12</a>: Three statistical AI endpoints exceeded the 2-second target in the large-data test (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> These endpoints score every open record and return the complete list in one response.</li>
+<li><strong>Solution:</strong> Page these lists, store calculated scores (lead scores are already refreshed in the background), and calculate the forecast with SQL aggregates.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a>, <a href="../../../backend-v1/src/test/java/com/company/crm/performance/ScalePerformanceTest.java">ScalePerformanceTest.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Meets the SRS target at scale.</li>
+<li><strong>Verification:</strong> ScalePerformanceTest passes on a dedicated build machine.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h2>Phase 3: Medium-priority optimizations</h2>
+<p>15 items.</p>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-05</a>: Duplicate customers cannot be merged (HIGH)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not implemented.</li>
+<li><strong>Solution:</strong> Build a guided merge that moves contacts, deals, quotations, tickets, messages and files to the surviving record in one audited transaction.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> High</li>
+<li><strong>Expected outcome:</strong> Clean customer data.</li>
+<li><strong>Verification:</strong> Merge two customers and compare record counts before and after.</li>
+<li><strong>Risks:</strong> Irreversible data change; store an undo snapshot</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-07</a>: AI requests can exceed the 8-second target because calls are chained (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> The time limit applies per call, not per request.</li>
+<li><strong>Solution:</strong> Give the whole request one 8 s budget, build the wording from a template when time is short, and release the connection during the calls.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/service/AiAssistantService.java">AiAssistantService.java</a>, <a href="../../../backend-v1/src/main/resources/application.properties">application.properties</a></li>
+<li><strong>Dependencies:</strong> PERF-02</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Meets the SRS response target.</li>
+<li><strong>Verification:</strong> Check p95 on the existing /api/ai/performance endpoint.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">PERF-08</a>: Text searches cannot use an index (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> A leading wildcard cannot use an ordinary index.</li>
+<li><strong>Solution:</strong> Measure with production volumes first. If needed, add pg_trgm GIN indexes, plus a stored normalised name for duplicate checks.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/common/scope/ScopeSpecifications.java">ScopeSpecifications.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/lead/repository/LeadSpecifications.java">LeadSpecifications.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/customer/service/DuplicateCheckService.java">DuplicateCheckService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Faster search on large tenants.</li>
+<li><strong>Verification:</strong> EXPLAIN (ANALYZE, BUFFERS) before and after.</li>
+<li><strong>Risks:</strong> Indexes slow writes slightly; build them CONCURRENTLY</li>
+</ul>
+<h3><a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-05</a>: The mobile release build is signed with the debug key and defaults to an emulator address (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Release setup is unfinished.</li>
+<li><strong>Solution:</strong> Create a release keystore held outside the repository, and make release builds fail if API_BASE_URL is missing or not HTTPS.</li>
+<li><strong>Affected files:</strong> <a href="../../../mobile-v1/android/app/build.gradle.kts">build.gradle.kts</a>, <a href="../../../mobile-v1/lib/config.dart">config.dart</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> A publishable build.</li>
+<li><strong>Verification:</strong> Build a release and check its signing certificate.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-08</a>: The web app sets no browser security headers although tokens are stored in web storage (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Headers were not configured.</li>
+<li><strong>Solution:</strong> Add a CSP, frame-ancestors, Referrer-Policy and X-Content-Type-Options in vercel.json. Consider an HttpOnly cookie for the refresh token.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/vercel.json">vercel.json</a>, <a href="../../../frontend-v1/src/store/authStore.js">authStore.js</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Defence in depth.</li>
+<li><strong>Verification:</strong> Check the headers on a preview deployment.</li>
+<li><strong>Risks:</strong> A strict CSP can block Firebase or Razorpay; start in report-only mode</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-06</a>: Existing records with incorrect or incomplete data are not flagged (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not implemented.</li>
+<li><strong>Solution:</strong> Add a data-quality list with missing or invalid fields per record.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Better data.</li>
+<li><strong>Verification:</strong> Seed invalid records and confirm they are listed.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-07</a>: Converting a lead loses its history, value and plan check (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Only basic fields are copied.</li>
+<li><strong>Solution:</strong> Include the original lead's history in the customer timeline, copy the budget, and check limits and duplicates.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/lead/service/LeadService.java">LeadService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/sales/service/OpportunityService.java">OpportunityService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/communication/service/CommunicationService.java">CommunicationService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Continuous customer history.</li>
+<li><strong>Verification:</strong> Convert a lead with messages and check the customer timeline.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">DAT-02</a>: ERP synchronisation can stall on records with equal timestamps (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> The cursor contains only the time, not the record ID.</li>
+<li><strong>Solution:</strong> Use a cursor of timestamp plus ID, in the database query.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/integration/service/ErpSyncService.java">ErpSyncService.java</a></li>
+<li><strong>Dependencies:</strong> PERF-05</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Complete synchronisation.</li>
+<li><strong>Verification:</strong> Test with 600 rows sharing one timestamp.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">TST-01</a>: The web app has no automated tests, and there are no end-to-end tests (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not set up.</li>
+<li><strong>Solution:</strong> Start with browser tests for login, lead to customer, quotation and ticket flows.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/package.json">package.json</a></li>
+<li><strong>Dependencies:</strong> DEP-02</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Safer releases.</li>
+<li><strong>Verification:</strong> Suite runs in CI.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">DB-01</a>: 86 of 160 foreign keys have no index that starts with the key column (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Indexes were designed for screen queries, not for deletes.</li>
+<li><strong>Solution:</strong> Add indexes for the keys whose parents are deleted in normal use: references to leads, opportunities, customers and meetings first. Not all 86 are needed.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/db/migration/V8__add_opportunities.sql">V8__add_opportunities.sql</a>, <a href="../../../backend-v1/src/main/resources/db/migration/V9__add_quotations.sql">V9__add_quotations.sql</a>, <a href="../../../backend-v1/src/main/resources/db/migration/V21__add_communication_logs.sql">V21__add_communication_logs.sql</a>, <a href="../../../backend-v1/src/main/resources/db/migration/V31__add_meetings.sql">V31__add_meetings.sql</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Fast deletes and data-erasure requests.</li>
+<li><strong>Verification:</strong> Time a bulk delete before and after in a test database.</li>
+<li><strong>Risks:</strong> Each index slows writes slightly; build CONCURRENTLY</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-09</a>: API documentation is public (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Permitted for all environments.</li>
+<li><strong>Solution:</strong> Disable it in production or require an administrator login.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/common/security/Security.java">Security.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Less exposure.</li>
+<li><strong>Verification:</strong> Request /v3/api-docs anonymously and expect 401 or 404.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="03_FUNCTIONAL_AUDIT.md">FUN-14</a>: Smaller validation gaps (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Incomplete checks.</li>
+<li><strong>Solution:</strong> Add the three checks, and keep the current owner when ownerId is missing.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/quotation/dto/request/QuotationLineItemReqDto.java">QuotationLineItemReqDto.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/support/service/ServiceTicketService.java">ServiceTicketService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/customer/service/CustomerService.java">CustomerService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Cleaner data.</li>
+<li><strong>Verification:</strong> Unit tests for each rule.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">TST-02</a>: The frontend lint check fails (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not enforced.</li>
+<li><strong>Solution:</strong> Fix both when adding CI.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/src/core/services/auth.service.js">auth.service.js</a>, <a href="../../../frontend-v1/src/pages/platform/SubscriptionPlans.jsx">SubscriptionPlans.jsx</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Clean baseline.</li>
+<li><strong>Verification:</strong> ESLint exits 0.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="06_DATABASE_AUDIT.md">DB-02</a>: The queue of unassigned tickets does not use the index built for it (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> The planner estimated the general index as cheaper with the test data.</li>
+<li><strong>Solution:</strong> Compare the plans on production-like data, then either drop the redundant index or correct the test's expectation.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/resources/db/migration/V18__add_dashboard_and_queue_indexes.sql">V18__add_dashboard_and_queue_indexes.sql</a>, <a href="../../../backend-v1/src/test/java/com/company/crm/dashboard/DashboardIndexUsageTest.java">DashboardIndexUsageTest.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> A predictable plan and a passing test suite.</li>
+<li><strong>Verification:</strong> DashboardIndexUsageTest passes; EXPLAIN shows the intended plan.</li>
+<li><strong>Risks:</strong> Other queries may rely on the general index</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">TST-03</a>: Three backend test files are empty (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Placeholders were committed.</li>
+<li><strong>Solution:</strong> Write the tests with FUN-04, or remove the files.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/test/java/com/company/crm/user/UserServiceTest.java">UserServiceTest.java</a>, <a href="../../../backend-v1/src/test/java/com/company/crm/user/UserControllerIntegrationTest.java">UserControllerIntegrationTest.java</a>, <a href="../../../backend-v1/src/test/java/com/company/crm/common/util/DateUtilsTest.java">DateUtilsTest.java</a></li>
+<li><strong>Dependencies:</strong> FUN-04</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Honest coverage.</li>
+<li><strong>Verification:</strong> Each test file contains at least one test.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h2>Phase 4: Long-term improvements</h2>
+<p>7 items.</p>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">ARC-05</a>: Scheduled jobs are not protected against running on two servers at once (MEDIUM)</h3>
+<ul>
+<li><strong>Root cause:</strong> Built for a single server.</li>
+<li><strong>Solution:</strong> Use a database lock per job (for example ShedLock or PostgreSQL advisory locks).</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/campaign/scheduler/CampaignJobs.java">CampaignJobs.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/analytics/scheduler/ReportScheduleJob.java">ReportScheduleJob.java</a></li>
+<li><strong>Dependencies:</strong> PERF-03</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Safe scaling.</li>
+<li><strong>Verification:</strong> Run two instances in a test environment and count sent reminders.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="04_PERFORMANCE_AUDIT.html">PERF-10</a>: Background refreshes do unnecessary work (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> No visibility check, and full recalculation instead of changed records only.</li>
+<li><strong>Solution:</strong> Pause polling in hidden tabs and recalculate only records that changed.</li>
+<li><strong>Affected files:</strong> <a href="../../../frontend-v1/src/components/notification/NotificationBell.jsx">NotificationBell.jsx</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/scheduler/ChurnRiskRefreshJob.java">ChurnRiskRefreshJob.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/ai/scheduler/LeadScoreRefreshJob.java">LeadScoreRefreshJob.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Less idle load.</li>
+<li><strong>Verification:</strong> Count requests from a hidden tab.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="07_SECURITY_AUDIT.md">SEC-10</a>: Responses reveal whether an email address is registered (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> No dummy hash; email addresses are unique across the whole platform.</li>
+<li><strong>Solution:</strong> Run a dummy hash for unknown users and use a neutral message.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/auth/service/AuthService.java">AuthService.java</a>, <a href="../../../backend-v1/src/main/java/com/company/crm/user/service/UserService.java">UserService.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Less information leakage.</li>
+<li><strong>Verification:</strong> Compare timings for known and unknown addresses.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">ARC-01</a>: The API is not versioned (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Not implemented.</li>
+<li><strong>Solution:</strong> Add /api/v1 as an alias and move clients gradually.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/src/main/java/com/company/crm/ai/controller/AiController.java">AiController.java</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Medium</li>
+<li><strong>Expected outcome:</strong> Safe evolution.</li>
+<li><strong>Verification:</strong> Contract test on both paths.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">ARC-03</a>: Java versions are inconsistent (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Drift.</li>
+<li><strong>Solution:</strong> Choose one LTS version everywhere.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/pom.xml">pom.xml</a>, <a href="../../../backend-v1/Dockerfile">Dockerfile</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Predictable builds.</li>
+<li><strong>Verification:</strong> CI, Docker and README agree.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">ARC-04</a>: Crash logs lie in the project folder (LOW)</h3>
+<ul>
+<li><strong>Root cause:</strong> Local memory shortage.</li>
+<li><strong>Solution:</strong> Add the patterns to .gitignore. Deleting them is the owner's decision.</li>
+<li><strong>Affected files:</strong> <a href="../../../hs_err_pid20944.log">hs_err_pid20944.log</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Clean repository.</li>
+<li><strong>Verification:</strong> git status is clean.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul>
+<h3><a href="08_ARCHITECTURE_CODE_QUALITY.md">ARC-02</a>: The technology stack differs from the SRS (INFORMATIONAL)</h3>
+<ul>
+<li><strong>Root cause:</strong> A design decision that is not recorded in the SRS.</li>
+<li><strong>Solution:</strong> Record the decision and update the SRS.</li>
+<li><strong>Affected files:</strong> <a href="../../../backend-v1/pom.xml">pom.xml</a>, <a href="../../../frontend-v1/package.json">package.json</a></li>
+<li><strong>Dependencies:</strong> None</li>
+<li><strong>Complexity:</strong> Low</li>
+<li><strong>Expected outcome:</strong> Documents match reality.</li>
+<li><strong>Verification:</strong> Signed-off SRS revision.</li>
+<li><strong>Risks:</strong> Low; covered by regression tests</li>
+</ul></body></html>

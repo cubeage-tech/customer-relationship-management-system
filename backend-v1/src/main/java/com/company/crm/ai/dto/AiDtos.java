@@ -127,7 +127,7 @@ public final class AiDtos {
             String priority,
             @JsonPropertyDescription("Minimum deal value if asked for, else null")
             BigDecimal minValue,
-            @JsonPropertyDescription("Forecast period if asked: this_month, next_month, this_quarter or next_quarter, else null")
+            @JsonPropertyDescription("Period if the question names one, for a forecast or for deals closing in it: this_month, next_month, this_quarter or next_quarter, else null")
             String period,
             @JsonPropertyDescription("AI score label for hot (High), warm (Medium) or cold (Low) leads, else null")
             String scoreLabel) {}

@@ -116,5 +116,9 @@ public enum AuditAction {
     COACHING_ACKNOWLEDGED,
 
     // FR-AI-9.1: a suggested duplicate pair was confirmed as two different records
-    DUPLICATE_DISMISSED
+    DUPLICATE_DISMISSED,
+
+    // FR-AI-9.4: two records of the same customer or contact person became one
+    CUSTOMERS_MERGED,
+    CONTACTS_MERGED
 }

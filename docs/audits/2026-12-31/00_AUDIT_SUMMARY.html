@@ -1,0 +1,38 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Audit summary: SmartCRM AI</title><style>body{font:16px/1.55 system-ui,Segoe UI,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#1c2430;background:#fff}h1,h2,h3{line-height:1.25}h2{margin-top:2.2rem;border-bottom:1px solid #d5dbe3;padding-bottom:.3rem}h3{margin-top:1.8rem}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}th,td{border:1px solid #d5dbe3;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f1f4f8}a{color:#0b5cad}code{background:#f1f4f8;padding:.1em .3em;border-radius:3px}.CRITICAL,.FAIL{color:#a61b1b;font-weight:600}.HIGH{color:#a34a00;font-weight:600}.PARTIAL,.MEDIUM{color:#7a5a00;font-weight:600}.PASS{color:#1c6b36;font-weight:600}</style></head><body><h1>Audit summary: SmartCRM AI</h1>
+<p>Audit date: 2026-12-31. Branch <code>dev_ajinkya</code>, commit <code>72628ab</code>, including uncommitted changes to the public website. Read-only: no application file was changed.</p>
+<h2>Result</h2>
+<p><strong>The product covers most of the SRS, but it is not ready for production until the Phase 1 items are fixed.</strong> Of 200 requirements, 134 pass, 31 are partly met, 7 fail and 24 could not be verified without live systems.</p>
+<h2>Why requests time out after 30 seconds</h2>
+<p>The limit of 30,000 ms is set in the web app itself. It is not a Vercel or Render limit. The strongest confirmed cause is email: the server sends it while the user waits, and no time limit is set for the mail server (<a href="04_PERFORMANCE_AUDIT.html">PERF-01</a>). In a local test, a mail server that did not answer blocked the send for the whole 40 s of the test. With a 5 s limit, the send failed cleanly after 5.3 s.</p>
+<p>This can explain timeouts on sign-up, password reset, add user, quotation, meeting, ticket and email actions. How often it happens in production is not known. Two other causes are plausible for ordinary pages, but need data from production: a sleeping Render instance (<a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-01</a>) and an exhausted database connection pool (<a href="04_PERFORMANCE_AUDIT.html">PERF-02</a>). <a href="04_PERFORMANCE_AUDIT.html">Report 04</a> shows how to tell them apart.</p>
+<h2>Fix first</h2>
+<ol>
+<li><strong>Rotate the database, mail and payment credentials</strong> committed to the repository (<a href="07_SECURITY_AUDIT.md">SEC-01</a>).</li>
+<li><strong>Check that production sets its own <code>JWT_SECRET</code> and <code>SUPER_ADMIN_PASSWORD</code></strong>, because built-in values exist (<a href="07_SECURITY_AUDIT.md">SEC-02</a>).</li>
+<li><strong>Set mail timeouts and send email in the background</strong> (<a href="04_PERFORMANCE_AUDIT.html">PERF-01</a>).</li>
+<li><strong>Check the Render plan and whether files survive a deploy</strong> (<a href="05_VERCEL_RENDER_ANALYSIS.md">DEP-01</a>, <a href="06_DATABASE_AUDIT.md">DAT-01</a>).</li>
+<li><strong>Close the discount approval bypass</strong> (<a href="03_FUNCTIONAL_AUDIT.md">FUN-01</a>) and <strong>protect commission records</strong> (<a href="03_FUNCTIONAL_AUDIT.md">FUN-03</a>).</li>
+<li><strong>Add user deactivation</strong>, so former employees lose access (<a href="03_FUNCTIONAL_AUDIT.md">FUN-04</a>).</li>
+</ol>
+<h2>Counts</h2>
+<div class=t><table><tr><th>Severity</th><th>Count</th></tr>
+<tr><td class=CRITICAL>CRITICAL</td><td>2</td></tr>
+<tr><td class=HIGH>HIGH</td><td>15</td></tr>
+<tr><td class=MEDIUM>MEDIUM</td><td>26</td></tr>
+<tr><td class=LOW>LOW</td><td>10</td></tr>
+<tr><td class=INFORMATIONAL>INFORMATIONAL</td><td>1</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>54</strong></td></tr>
+</table></div>
+<div class=t><table><tr><th>Status</th><th>Count</th></tr>
+<tr><td class=PASS>PASS</td><td>134</td></tr>
+<tr><td class=PARTIAL>PARTIAL</td><td>31</td></tr>
+<tr><td class=FAIL>FAIL</td><td>7</td></tr>
+<tr><td class=NOT>NOT VERIFIED</td><td>24</td></tr>
+<tr><td class=NOT>NOT APPLICABLE</td><td>4</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>200</strong></td></tr>
+</table></div>
+<p>Performance and hosting classification: 7 confirmed bottlenecks, 5 potential bottlenecks that need profiling, 1 infrastructure limitation, 1 external latency issue and 3 configuration issues.</p>
+<h2>Tests</h2>
+<p>Backend: 388 tests in 59 classes: 386 passed, 2 failed, 0 errors, 0 skipped. Details, including frontend and mobile results, are in <a href="09_TESTING_VERIFICATION.md">report 09</a>.</p>
+<h2>Completeness</h2>
+<p>Every SRS module was reviewed in the code, configuration, schema and automated tests, by following its main flows rather than reading every line. The audit of live systems is <strong>not</strong>: there was no access to the Vercel, Render, database or provider dashboards, and the screens were not operated in a browser. The open items are listed in <a href="12_RISK_ASSESSMENT.md">report 12</a>.</p></body></html>

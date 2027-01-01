@@ -11,6 +11,7 @@ import com.company.crm.communication.service.CommunicationService;
 import com.company.crm.customer.entity.Customer;
 import com.company.crm.customer.repository.CustomerRepository;
 import com.company.crm.customer.service.CustomerService;
+import com.company.crm.customer.service.RecordMergeService;
 import com.company.crm.lead.entity.Lead;
 import com.company.crm.lead.repository.LeadRepository;
 import com.company.crm.lead.service.LeadService;
@@ -184,6 +185,14 @@ public class DataRequestService {
         out.put("meetingRecordings", rows("SELECT m.title AS meeting, r.duration_seconds, r.consent_given_by, r.consent_method, r.consent_at, r.created_at"
                 + " FROM meeting_recordings r JOIN meetings m ON m.id = r.meeting_id WHERE r.tenant_id = ? AND m.customer_id = ? ORDER BY r.created_at", admin, id));
         out.put("industryDetails", customFields(admin, "customer", id));
+        out.put("mergedRecords", jdbc.query("SELECT record_type, merged_data, merged_at FROM record_merges WHERE tenant_id = ? AND customer_id = ? "
+                + "ORDER BY merged_at", (rs, i) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("type", rs.getString(1));
+                    m.put("details", RecordMergeService.mergedValues(rs.getString(2)));
+                    m.put("mergedAt", rs.getTimestamp(3).toLocalDateTime());
+                    return m;
+                }, tenantId(admin), id)); // FR-AI-9.4
         return out;
     }
 
@@ -256,6 +265,7 @@ public class DataRequestService {
         c.setErasedAt(now);
         customerRepository.save(c);
 
+        jdbc.update("UPDATE record_merges SET merged_data = NULL WHERE tenant_id = ? AND customer_id = ?", tenantId, id); // FR-AI-9.4
         int messages = jdbc.update("UPDATE communication_logs SET subject = NULL, body = '[erased]', counterpart = NULL, counterpart_hash = NULL,"
                 + " error_message = NULL WHERE tenant_id = ? AND customer_id = ?", tenantId, id);
         jdbc.update("UPDATE meetings SET title = 'Meeting', location = NULL, notes = NULL WHERE tenant_id = ? AND customer_id = ?", tenantId, id);

@@ -162,8 +162,13 @@ const Opportunities = () => {
 
   const handleDelete = async (opportunity) => {
     if (!window.confirm(`Delete this opportunity for ${opportunity.customerName}? This cannot be undone.`)) return;
-    await deleteOpportunity(opportunity.id);
-    refresh();
+    try {
+      await deleteOpportunity(opportunity.id);
+      refresh();
+    } catch (err) {
+      // FR-8.5: a won deal or one with a commission record is kept.
+      setToast({ type: 'error', message: err.response?.data?.message || 'Could not delete this opportunity. Please try again.' });
+    }
   };
 
   return (

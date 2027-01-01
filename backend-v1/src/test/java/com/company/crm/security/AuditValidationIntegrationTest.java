@@ -87,6 +87,9 @@ class AuditValidationIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForList("SELECT details FROM audit_events WHERE action = 'OPPORTUNITY_STAGE_OVERRIDDEN' AND entity_id = ?",
                 String.class, deal)).containsExactly("stage proposal → won, skipping 1 stage. Reason: Signed early");
 
+        // FR-8.5: a won deal stays; once it is no longer won (and no commission was recorded) it can go.
+        send(delete("/api/opportunities/" + deal), adminToken, null).andExpect(status().isConflict());
+        stage(deal, "{\"stage\":\"lost\",\"lossReason\":\"Marked won by mistake\"}").andExpect(status().isOk());
         send(delete("/api/opportunities/" + deal), adminToken, null).andExpect(status().isOk());
         assertThat(count("OPPORTUNITY_DELETED", "opportunity", deal)).isEqualTo(1);
     }

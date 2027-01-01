@@ -12,9 +12,12 @@ import java.util.Optional;
 
 public interface CommunicationRepo extends JpaRepository<Communication, Long> {
 
-    /** FR-5.6: a customer's timeline, newest first. */
+    /** FR-5.6: a customer's timeline, newest first — with what was logged on the lead it came from (FR-2.6). */
     @EntityGraph(attributePaths = {"createdBy"})
-    List<Communication> findByTenantIdAndCustomerIdOrderByOccurredAtDesc(Long tenantId, Long customerId);
+    @org.springframework.data.jpa.repository.Query("select c from Communication c left join c.lead l where c.tenant.id = :tenantId"
+            + " and (c.customer.id = :customerId or l.convertedCustomer.id = :customerId) order by c.occurredAt desc")
+    List<Communication> findCustomerTimeline(@org.springframework.data.repository.query.Param("tenantId") Long tenantId,
+                                             @org.springframework.data.repository.query.Param("customerId") Long customerId);
 
     /** UI-1 unified inbox: the tenant's latest messages and calls. */
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"customer", "customer.owner", "lead", "lead.owner", "createdBy"})

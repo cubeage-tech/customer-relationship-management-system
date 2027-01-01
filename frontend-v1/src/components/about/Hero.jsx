@@ -25,17 +25,17 @@ const principles = [
 
 const Hero = () => {
   return (
-    <section className="bg-transparent px-4 py-10 sm:px-6 sm:py-16 lg:py-[5.25rem]">
-      <div className="mx-auto max-w-7xl">
+    <section className="public-enter bg-transparent px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
+      <div className="mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14">
         <div className="max-w-[760px]">
           <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-primary">
             <Compass size={14} strokeWidth={2.5} />
             About us
           </div>
-          <h1 className="mt-7 max-w-[740px] text-3xl font-bold leading-[1.08] tracking-tight text-slate-950 sm:text-5xl lg:text-[50px]">
+          <h1 className="mt-6 max-w-[740px] text-4xl font-bold leading-[1.08] tracking-tight text-slate-950 sm:text-5xl lg:text-[3.5rem]">
             We build revenue software that respects the people using it
           </h1>
-          <p className="mt-6 max-w-[710px] text-base leading-6 text-slate-500 sm:text-[17px]">
+          <p className="mt-5 max-w-[710px] text-base leading-7 text-slate-500 sm:mt-6 sm:text-[17px]">
             SmartCRM AI started with a simple frustration: CRMs were built for
             reporting, not for selling. We rebuilt the category around the daily
             rhythm of a revenue team - fast capture, clear pipeline, and AI that
@@ -43,17 +43,19 @@ const Hero = () => {
           </p>
         </div>
 
-        <div className="mt-14 grid gap-4 sm:mt-20 sm:grid-cols-2 sm:gap-5 lg:mt-[5.25rem] lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
           {principles.map(({ title, description, icon: Icon }) => (
             <article
               key={title}
-              className="surface-card min-h-[187px] px-5 py-6 transition-transform duration-200 hover:-translate-y-1 sm:px-6"
+              className="surface-card flex min-h-[150px] gap-4 p-5 transition-transform duration-200 hover:-translate-y-0.5 sm:min-h-[168px] sm:flex-col sm:p-5"
             >
-              <div className="gradient-primary shadow-glow flex size-12 items-center justify-center rounded-2xl text-white">
-                <Icon size={23} strokeWidth={1.8} />
+              <div className="gradient-primary shadow-glow flex size-10 shrink-0 items-center justify-center rounded-xl text-white sm:size-11">
+                <Icon size={21} strokeWidth={1.8} />
               </div>
-              <h2 className="mt-5 text-base font-semibold text-slate-800">{title}</h2>
-              <p className="mt-3 text-sm leading-5 text-slate-500">{description}</p>
+              <div>
+                <h2 className="text-base font-semibold text-slate-800">{title}</h2>
+                <p className="mt-2 text-sm leading-5 text-slate-500">{description}</p>
+              </div>
             </article>
           ))}
         </div>

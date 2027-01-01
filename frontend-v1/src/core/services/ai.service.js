@@ -79,6 +79,20 @@ export const findDuplicateCustomers = () => ApiService.findDuplicateCustomers();
 /** FR-AI-9.1: the pair are different companies — don't suggest it again. */
 export const dismissDuplicateCustomers = (firstId, secondId) => ApiService.dismissDuplicateCustomers(firstId, secondId);
 
+/** FR-AI-9.2: probable duplicate contact persons → [{ first, second, sameCustomer, score, level, reasons }]. */
+export const findDuplicateContacts = () => ApiService.findDuplicateContacts();
+
+export const dismissDuplicateContacts = (firstId, secondId) => ApiService.dismissDuplicateContacts(firstId, secondId);
+
+/** FR-AI-9.3: stored records with wrong or missing data → { recordsChecked, recordsWithIssues, incorrect, incomplete, items, truncated }. */
+export const getDataQuality = () => ApiService.getDataQuality();
+
+/** FR-AI-9.4: both records side by side and what would move; `type` is 'customers' or 'contacts'. Changes nothing. */
+export const previewMerge = (type, keepId, mergeId) => ApiService.previewMerge(type, keepId, mergeId);
+
+/** FR-AI-9.4: merges `mergeId` into `keepId`; `takeFromOther` names the fields to take from the one that goes. Can't be undone. */
+export const mergeRecords = (type, data) => ApiService.mergeRecords(type, data);
+
 export const getSalesCoaching = (params) => ApiService.getSalesCoaching(params);
 
 export const getSalespersonAnalysis = (params) => ApiService.getSalespersonAnalysis(params);

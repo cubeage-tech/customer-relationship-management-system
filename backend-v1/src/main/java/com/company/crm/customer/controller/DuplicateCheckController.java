@@ -27,7 +27,7 @@ public class DuplicateCheckController {
 
     @PostMapping("/check")
     @PreAuthorize(RoleExpressions.ANY_TENANT_ROLE)
-    @Operation(summary = "VAL-1/VAL-3: records of this tenant with the same email or company name (a warning; nothing is blocked)")
+    @Operation(summary = "VAL-1/VAL-3: records of this tenant with the same email, phone or company name (a warning; nothing is blocked)")
     public Response<List<Match>> check(@AuthenticationPrincipal User currentUser, @RequestBody CheckReq request) {
         return Response.ok(duplicateCheckService.check(currentUser, request));
     }

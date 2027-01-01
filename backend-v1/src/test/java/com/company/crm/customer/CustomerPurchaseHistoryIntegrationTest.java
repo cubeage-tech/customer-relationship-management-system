@@ -90,6 +90,7 @@ class CustomerPurchaseHistoryIntegrationTest extends PostgresIntegrationTest {
     }
 
     private void approve(long quotationId) throws Exception {
+        send(patch("/api/quotations/" + quotationId + "/send"), adminToken, null).andExpect(status().isOk());
         send(patch("/api/quotations/" + quotationId + "/customer-status"), adminToken, "{\"status\":\"approved\"}").andExpect(status().isOk());
     }
 

@@ -15,9 +15,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The JSON Schema of an answer record, for providers that take one (xAI structured outputs): every
+ * The JSON Schema of an answer record, for providers that take one (xAI and Groq structured outputs): every
  * property required and no extra properties, so the model must return exactly the record's shape.
- * Field descriptions come from {@code @JsonPropertyDescription}.
+ * Field descriptions come from {@code @JsonPropertyDescription}; a field whose description says
+ * "else null" may be null - without that, a strict provider rejects the whole answer.
  */
 public final class JsonSchemas {
 
@@ -48,6 +49,12 @@ public final class JsonSchemas {
             if (properties instanceof ObjectNode props) {
                 ArrayNode required = object.putArray("required");
                 props.fieldNames().forEachRemaining(required::add);
+                props.elements().forEachRemaining(p -> {
+                    if (p instanceof ObjectNode property && property.path("type").isTextual() && property.path("description").asText().contains("else null")) {
+                        String type = property.path("type").asText();
+                        property.putArray("type").add(type).add("null");
+                    }
+                });
                 object.put("additionalProperties", false);
             }
         }

@@ -4,6 +4,7 @@ import com.company.crm.common.period.ReportingPeriods;
 import com.company.crm.support.repository.ServiceTicketSummaryQuery;
 import com.company.crm.common.audit.AuditAction;
 import com.company.crm.common.audit.AuditService;
+import com.company.crm.common.enums.AccountStatus;
 import com.company.crm.common.enums.RoleType;
 import com.company.crm.common.pagination.PageRequestFactory;
 import com.company.crm.common.pagination.PageResponse;
@@ -242,6 +243,10 @@ public class ServiceTicketService {
 
         User technician = userRepository.findByIdAndTenantId(technicianId, requireTenantId(currentUser))
                 .orElseThrow(() -> ApiException.badRequest("Technician must belong to your tenant"));
+        // FR-6.3: the same people the assignment rules may pick - an active service agent.
+        if (technician.getRole().getName() != RoleType.SERVICE_AGENT || technician.getStatus() != AccountStatus.ACTIVE) {
+            throw ApiException.badRequest("A ticket can only be assigned to an active service agent");
+        }
 
         // An agent assigning an unassigned ticket is a claim: do it atomically so two agents
         // can't both take it (the check above alone is a check-then-act race).

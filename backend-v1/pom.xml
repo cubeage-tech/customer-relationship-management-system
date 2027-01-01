@@ -21,6 +21,7 @@
 
     <properties>
         <java.version>17</java.version>
+        <aws.sdk.version>2.61.10</aws.sdk.version>
     </properties>
 
     <dependencies>
@@ -135,6 +136,31 @@
             <version>2.8.13</version>
         </dependency>
 
+        <!-- FR-1.5: document storage in S3 or a compatible service, over the JDK's HTTP client -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>${aws.sdk.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>netty-nio-client</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>apache-client</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>apache5-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>url-connection-client</artifactId>
+            <version>${aws.sdk.version}</version>
+        </dependency>
         <!-- Payment Gateaway for Razorpay-->
         <dependency>
             <groupId>com.razorpay</groupId>

@@ -153,7 +153,8 @@ const CustomerDetail = () => {
     setShowContactForm(true);
   };
 
-  const contactDuplicates = useDuplicateCheck('contact', { email: showContactForm ? contactForm.email : '' }, editingContactId);
+  const contactDuplicates = useDuplicateCheck(
+    'contact', showContactForm ? { email: contactForm.email, phone: contactForm.phone, customerId: Number(id) } : {}, editingContactId);
 
   const handleContactSave = async (e) => {
     e.preventDefault();
